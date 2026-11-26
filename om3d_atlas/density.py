@@ -9,7 +9,7 @@ import math
 
 import bmesh
 
-UV_EPS = 1e-3
+from .compose import unit_tile
 
 
 class ObjStat:
@@ -37,19 +37,6 @@ def source_uv(mesh):
         if l.active_render:
             return l
     return mesh.uv_layers.active
-
-
-def unit_tile(bbox):
-    """(tu, tv) of the single unit square holding *bbox*, or None if it spans more than one.
-    Lets per-material UDIM layouts (each material in its own tile) pack like 0-1 UVs."""
-    if bbox is None:
-        return (0, 0)
-    umin, vmin, umax, vmax = bbox
-    tu = math.floor(umin + UV_EPS)
-    tv = math.floor(vmin + UV_EPS)
-    if umin < tu - UV_EPS or vmin < tv - UV_EPS or umax > tu + 1 + UV_EPS or vmax > tv + 1 + UV_EPS:
-        return None
-    return (tu, tv)
 
 
 def mesh_objects(context):

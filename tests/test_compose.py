@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests for sheet composition: pasting tiles into an atlas and moving UVs to match.
+Needs numpy but not Blender:
+
+    python -m unittest discover -s tests -v
+
+The rule under test: the pixel a face showed before Pack is the pixel it shows after.
+compose.py is loaded by file path because importing the om3d_atlas package would pull in bpy.
+"""
+import importlib.util
+import os
+import unittest
+
+import numpy as np
+
+_PATH = os.path.join(os.path.dirname(__file__), "..", "om3d_atlas", "compose.py")
+_spec = importlib.util.spec_from_file_location("om3d_compose_under_test", _PATH)
+compose = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(compose)
+
+BLACK = (0.0, 0.0, 0.0, 1.0)
+
+
+def numbered(size, alpha=1.0):
+    """A size x size image in which every pixel has its own colour: R = column, G = row."""
+    a = np.zeros((size, size, 4), np.float32)
+    a[..., 0] = np.arange(size)[None, :] / 100.0
+    a[..., 1] = np.arange(size)[:, None] / 100.0
+    a[..., 3] = alpha
+    return a
+
+
+def place(pixels, tile, px, py, channels=4):
+    return compose.Placement(pixels=pixels, channels=channels, tile=tile, px=px, py=py)
+
+
+class SamePixelBeforeAndAfter(unittest.TestCase):
+    """A 12 px source in a 16 px tile with 2 px of padding is copied 1:1, so the check is exact."""
+
+    SIZE, TILE, INSET, PX, PY, SRC = 32, 16, 2, 16, 0, 12
+
+    def setUp(self):
+        self.src = numbered(self.SRC)
+        self.sheet, _alpha = compose.sheet(
+            self.SIZE, BLACK, [place(self.src, self.TILE, self.PX, self.PY)], self.INSET, False, False)
+        self.xform = compose.uv_transform(self.TILE, self.PX, self.PY, self.INSET, self.SIZE)
+
+    def sample(self, image, u, v):
+        h, w = image.shape[:2]
+        return image[int(v * h), int(u * w)]
+
+    def test_every_source_pixel_is_found_at_its_moved_uv(self):
+        scale, ou, ov = self.xform
+        for row in range(self.SRC):
+            for col in range(self.SRC):
+                u, v = (col + 0.5) / self.SRC, (row + 0.5) / self.SRC
+                before = self.sample(self.src, u, v)
+                after = self.sample(self.sheet, u * scale + ou, v * scale + ov)
+                np.testing.assert_allclose(after[:3], before[:3], atol=1e-6, err_msg=f"pixel {col},{row}")
+
+    def test_remap_uvs_applies_the_same_move(self):
+        src_uv = np.array([[0.0, 0.0], [1.0, 1.0], [0.5, 0.25]], np.float32)
+        slots = np.array([0, 0, 0], np.int32)
+        out = compose.remap_uvs(src_uv, slots, {0: self.xform})
+        scale, ou, ov = self.xform
+        np.testing.assert_allclose(out, src_uv * scale + np.array([ou, ov], np.float32), atol=1e-6)
+
+    def test_padding_repeats_the_edge_pixels(self):
+        s, i = self.sheet, self.INSET
+        for k in range(self.SRC):
+            np.testing.assert_allclose(s[self.PY, self.PX + i + k, :3], self.src[0, k, :3], atol=1e-6)
+            np.testing.assert_allclose(s[self.PY + self.TILE - 1, self.PX + i + k, :3],
+                                       self.src[self.SRC - 1, k, :3], atol=1e-6)
+            np.testing.assert_allclose(s[self.PY + i + k, self.PX, :3], self.src[k, 0, :3], atol=1e-6)
+            np.testing.assert_allclose(s[self.PY + i + k, self.PX + self.TILE - 1, :3],
+                                       self.src[k, self.SRC - 1, :3], atol=1e-6)
+
+    def test_the_rest_of_the_sheet_keeps_the_fill_colour(self):
+        fill = (0.5, 0.5, 1.0, 1.0)
+        sheet, _ = compose.sheet(self.SIZE, fill, [place(self.src, self.TILE, self.PX, self.PY)],
+                                 self.INSET, False, False)
+        np.testing.assert_allclose(sheet[0, 0], fill, atol=1e-6)
+        np.testing.assert_allclose(sheet[self.SIZE - 1, self.PX - 1], fill, atol=1e-6)
+        np.testing.assert_allclose(sheet[self.TILE, self.PX], fill, atol=1e-6)
+
+    def test_two_tiles_do_not_touch_each_other(self):
+        red = np.zeros((12, 12, 4), np.float32)
+        red[..., 0] = 1.0
+        green = np.zeros((12, 12, 4), np.float32)
+        green[..., 1] = 1.0
+        sheet, _ = compose.sheet(32, BLACK, [place(red, 16, 0, 0), place(green, 16, 16, 0)], 2, False, False)
+        self.assertTrue((sheet[0:16, 0:16, 0] == 1.0).all() and (sheet[0:16, 0:16, 1] == 0.0).all())
+        self.assertTrue((sheet[0:16, 16:32, 1] == 1.0).all() and (sheet[0:16, 16:32, 0] == 0.0).all())
+
+
+class Alpha(unittest.TestCase):
+    def one(self, alpha, channels, keep):
+        src = numbered(12, alpha=alpha)
+        return compose.sheet(32, BLACK, [place(src, 16, 0, 0, channels)], 2, False, keep)[1]
+
+    def test_transparency_is_reported_when_the_set_wants_it(self):
+        self.assertTrue(self.one(0.5, 4, True))
+
+    def test_not_reported_when_the_set_is_opaque(self):
+        self.assertFalse(self.one(0.5, 4, False))
+
+    def test_not_reported_for_a_source_without_an_alpha_channel(self):
+        self.assertFalse(self.one(0.5, 3, True))
+
+    def test_not_reported_when_every_pixel_is_opaque(self):
+        self.assertFalse(self.one(1.0, 4, True))
+
+
+class NormalMaps(unittest.TestCase):
+    def test_normals_come_out_unit_length(self):
+        src = np.zeros((12, 12, 4), np.float32)
+        src[..., :3] = (0.6, 0.6, 0.6)      # decodes to (0.2, 0.2, 0.2): far from unit length
+        src[..., 3] = 1.0
+        sheet, _ = compose.sheet(16, (0.5, 0.5, 1.0, 1.0), [place(src, 16, 0, 0)], 2, True, False)
+        lengths = np.linalg.norm(sheet[..., :3] * 2.0 - 1.0, axis=2)
+        np.testing.assert_allclose(lengths, 1.0, atol=1e-5)
+
+
+class Resample(unittest.TestCase):
+    def test_halving_averages_each_2x2_block(self):
+        a = np.zeros((4, 4, 4), np.float32)
+        a[0:2, 0:2, 0] = (0.0, 1.0)          # block mean 0.5
+        a[2:4, 2:4, 0] = 1.0
+        out = compose.resample(a, 2)
+        np.testing.assert_allclose(out[..., 0], [[0.5, 0.0], [0.0, 1.0]], atol=1e-6)
+
+    def test_same_size_is_left_alone(self):
+        a = numbered(8)
+        np.testing.assert_allclose(compose.resample(a, 8), a, atol=1e-7)
+
+    def test_upscaling_a_flat_colour_stays_flat(self):
+        a = np.full((4, 4, 4), 0.25, np.float32)
+        np.testing.assert_allclose(compose.resample(a, 8), 0.25, atol=1e-6)
+
+
+class UvTiles(unittest.TestCase):
+    def test_unit_tile(self):
+        self.assertEqual(compose.unit_tile((0.1, 0.1, 0.9, 0.9)), (0, 0))
+        self.assertEqual(compose.unit_tile((1.2, 0.0, 1.8, 0.5)), (1, 0))
+        self.assertEqual(compose.unit_tile((0.0, 2.0, 1.0, 3.0)), (0, 2))
+        self.assertIsNone(compose.unit_tile((0.5, 0.0, 1.5, 0.5)))
+        self.assertEqual(compose.unit_tile(None), (0, 0))
+
+    def test_uvs_in_another_tile_are_moved_home_before_scaling(self):
+        src_uv = np.array([[1.5, 0.5], [1.25, 0.75]], np.float32)
+        out = compose.remap_uvs(src_uv, np.array([0, 0], np.int32), {0: (0.5, 0.25, 0.0)})
+        np.testing.assert_allclose(out, [[0.5, 0.25], [0.375, 0.375]], atol=1e-6)
+
+    def test_each_slot_gets_its_own_move_and_other_slots_are_untouched(self):
+        src_uv = np.array([[0.5, 0.5], [0.5, 0.5], [0.5, 0.5]], np.float32)
+        slots = np.array([0, 1, 2], np.int32)
+        out = compose.remap_uvs(src_uv, slots, {0: (0.5, 0.0, 0.0), 1: (0.5, 0.5, 0.5)})
+        np.testing.assert_allclose(out, [[0.25, 0.25], [0.75, 0.75], [0.5, 0.5]], atol=1e-6)
+
+    def test_a_slot_spread_over_several_tiles_is_not_shifted(self):
+        src_uv = np.array([[0.5, 0.5], [1.5, 0.5]], np.float32)
+        out = compose.remap_uvs(src_uv, np.array([0, 0], np.int32), {0: (0.5, 0.0, 0.0)})
+        np.testing.assert_allclose(out, [[0.25, 0.25], [0.75, 0.25]], atol=1e-6)
+
+    def test_the_source_uvs_are_not_modified(self):
+        src_uv = np.array([[0.5, 0.5]], np.float32)
+        compose.remap_uvs(src_uv, np.array([0], np.int32), {0: (0.5, 0.25, 0.25)})
+        np.testing.assert_allclose(src_uv, [[0.5, 0.5]])
+
+
+if __name__ == "__main__":
+    unittest.main()

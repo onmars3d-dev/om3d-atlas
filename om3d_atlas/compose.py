@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Sheet composition: paste source textures into an atlas sheet and move UVs to match.
+
+numpy only (no bpy), so the one rule Atlas must never break can be tested anywhere
+(tests/test_compose.py): the pixel a face showed before Pack is the pixel it shows after.
+
+That rule depends on three things agreeing, and all three live here:
+  - where a tile's pixels go in the sheet, and its padding (sheet, tile),
+  - the scale and offset that take a 0-1 UV to that place (uv_transform),
+  - how a mesh's UVs are moved with it (remap_uvs).
+
+Arrays are (h, w, 4) float32 with row 0 at the bottom, the same layout as Image.pixels.
+"""
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+UV_EPS = 1e-3
+
+
+@dataclass
+class Placement:
+    """One source texture and where its tile goes in the sheet."""
+    pixels: object      # (h, w, 4) float32
+    channels: int       # channels in the source file (4 means it has its own alpha)
+    tile: int           # tile size in px, padding included
+    px: int             # the tile's corner in the sheet
+    py: int
+
+
+# --------------------------------------------------------------------------
+# Pixels
+# --------------------------------------------------------------------------
+
+def _half(a):
+    h, w = a.shape[:2]
+    return a[: h - h % 2, : w - w % 2].reshape(h // 2, 2, w // 2, 2, 4).mean(axis=(1, 3))
+
+
+def _bilinear(a, out_w, out_h):
+    h, w = a.shape[:2]
+    if (w, h) == (out_w, out_h):
+        return a
+    # pixel centres: src = (dst + 0.5) * scale - 0.5
+    xs = (np.arange(out_w) + 0.5) * (w / out_w) - 0.5
+    ys = (np.arange(out_h) + 0.5) * (h / out_h) - 0.5
+    xs = np.clip(xs, 0, w - 1)
+    ys = np.clip(ys, 0, h - 1)
+    x0 = np.floor(xs).astype(np.int32)
+    y0 = np.floor(ys).astype(np.int32)
+    x1 = np.minimum(x0 + 1, w - 1)
+    y1 = np.minimum(y0 + 1, h - 1)
+    fx = (xs - x0)[None, :, None].astype(np.float32)
+    fy = (ys - y0)[:, None, None].astype(np.float32)
+    top = a[y0][:, x0] * (1 - fx) + a[y0][:, x1] * fx
+    bot = a[y1][:, x0] * (1 - fx) + a[y1][:, x1] * fx
+    return top * (1 - fy) + bot * fy
+
+
+def resample(a, size):
+    """Square *size* x *size*: box halving while possible, bilinear for the rest."""
+    while a.shape[0] >= 2 * size and a.shape[1] >= 2 * size:
+        a = _half(a)
+    return _bilinear(a, size, size).astype(np.float32, copy=False)
+
+
+def renormalize(a):
+    v = a[..., :3] * 2.0 - 1.0
+    v /= np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-6)
+    a[..., :3] = v * 0.5 + 0.5
+    return a
+
+
+def tile(src, tile_size, inset, is_normal):
+    """Source array -> tile_size square with *inset* px of edge-extended padding."""
+    content = max(tile_size - 2 * inset, 1)
+    a = resample(src, content)
+    if is_normal:
+        a = renormalize(a)
+    if inset:
+        a = np.pad(a, ((inset, inset), (inset, inset), (0, 0)), mode="edge")
+    return a
+
+
+def blank(size, fill):
+    a = np.empty((size, size, 4), np.float32)
+    a[:] = fill
+    return a
+
+
+def sheet(size, fill, placements, inset, is_normal, keep_alpha):
+    """One atlas sheet: *fill* everywhere, each placement's tile pasted at its corner.
+
+    placements may be a generator: each one is used and let go before the next is asked
+    for, so only one source texture has to be in memory at a time.
+    keep_alpha: the set is masked, so transparency in a source matters.
+    Returns (pixels, has_alpha). has_alpha is True when keep_alpha is set and a source
+    with its own alpha channel has a pixel that isn't fully opaque."""
+    out = blank(size, fill)
+    has_alpha = False
+    pending = iter(placements)
+    while True:
+        p = None                        # let the previous source go before loading the next
+        try:
+            p = next(pending)
+        except StopIteration:
+            break
+        if keep_alpha and p.channels == 4 and float(p.pixels[..., 3].min()) < 1.0:
+            has_alpha = True
+        out[p.py:p.py + p.tile, p.px:p.px + p.tile] = tile(p.pixels, p.tile, inset, is_normal)
+    return out, has_alpha
+
+
+# --------------------------------------------------------------------------
+# UVs
+# --------------------------------------------------------------------------
+
+def uv_transform(tile_size, px, py, inset, size):
+    """(scale, offset_u, offset_v) taking a 0-1 UV to its tile's content area in the sheet."""
+    content = tile_size - 2 * inset
+    return content / size, (px + inset) / size, (py + inset) / size
+
+
+def unit_tile(bbox):
+    """(tu, tv) of the single unit square holding *bbox*, or None if it spans more than one.
+    Lets per-material UDIM layouts (each material in its own tile) pack like 0-1 UVs."""
+    if bbox is None:
+        return (0, 0)
+    umin, vmin, umax, vmax = bbox
+    tu = math.floor(umin + UV_EPS)
+    tv = math.floor(vmin + UV_EPS)
+    if umin < tu - UV_EPS or vmin < tv - UV_EPS or umax > tu + 1 + UV_EPS or vmax > tv + 1 + UV_EPS:
+        return None
+    return (tu, tv)
+
+
+def remap_uvs(src_uv, loop_slot, slot_xform):
+    """New (n, 2) UVs for a mesh. src_uv: (n, 2) per-loop UVs; loop_slot: (n,) material slot
+    of each loop; slot_xform: {slot index: uv_transform result}.
+
+    Each slot's UVs are first moved back from their unit tile (UDIM-style layouts keep every
+    material in its own tile), then scaled and offset into the sheet. Loops of a slot that
+    isn't in slot_xform keep their UVs. src_uv is not modified."""
+    new = src_uv.copy()
+    for slot, (scale, ou, ov) in slot_xform.items():
+        mask = loop_slot == slot
+        if not mask.any():
+            continue
+        tu, tv = unit_tile([float(src_uv[mask, 0].min()), float(src_uv[mask, 1].min()),
+                            float(src_uv[mask, 0].max()), float(src_uv[mask, 1].max())]) or (0, 0)
+        new[mask, 0] = (src_uv[mask, 0] - tu) * scale + ou
+        new[mask, 1] = (src_uv[mask, 1] - tv) * scale + ov
+    return new

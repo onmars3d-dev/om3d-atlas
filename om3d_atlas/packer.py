@@ -7,7 +7,7 @@ import re
 import bpy
 import numpy as np
 
-from . import density, imaging, maps, planner, record
+from . import compose, density, imaging, maps, planner, record
 
 ATLAS_UV = record.ATLAS_UV
 ATLAS_UV_PREV = "AtlasUV_prev"
@@ -545,16 +545,7 @@ def _write_atlas_uv(mesh, slot_xform):
         l.data.foreach_get("uv", a)
         layers.append((l.name, a.reshape(-1, 2)))
     src_uv = next(a for n, a in layers if n == src.name)
-    new = src_uv.copy()
-    loop_mi = _loop_material_index(mesh)
-    for i, (sc, ou, ov) in slot_xform.items():
-        mask = loop_mi == i
-        if not mask.any():
-            continue
-        tu, tv = density.unit_tile([float(src_uv[mask, 0].min()), float(src_uv[mask, 1].min()),
-                                    float(src_uv[mask, 0].max()), float(src_uv[mask, 1].max())]) or (0, 0)
-        new[mask, 0] = (src_uv[mask, 0] - tu) * sc + ou
-        new[mask, 1] = (src_uv[mask, 1] - tv) * sc + ov
+    new = compose.remap_uvs(src_uv, _loop_material_index(mesh), slot_xform)
     # noted before the layers are rebuilt, so Revert knows this mesh whatever happens next
     record.remember_uv(mesh, src.name, renamed)
     while mesh.uv_layers:
@@ -570,6 +561,12 @@ def _write_atlas_uv(mesh, slot_xform):
 
 def _k(n):
     return f"{n // 1024}K" if n >= 1024 and n % 1024 == 0 else str(n)
+
+
+def _placement(it, node):
+    """One plan item's source texture, loaded now, and where its tile goes."""
+    pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v))
+    return compose.Placement(pixels, channels, it.tile, it.px, it.py)
 
 
 def pack(context, progress=None):
@@ -604,19 +601,10 @@ def pack(context, progress=None):
         images = {}
         for key in roles:
             mt = types_by_key[key]
-            atlas = imaging.blank(size, mt.fill)
-            has_alpha = False
-            set_masked = any(it.masked for it in members)
-            for it in members:
-                node = found[it.name].get(key)
-                if node is None:
-                    continue
-                src, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v))
-                if set_masked and channels == 4 and float(src[..., 3].min()) < 1.0:
-                    has_alpha = True
-                t = imaging.tile(src, it.tile, inset, mt.is_normal)
-                atlas[it.py:it.py + it.tile, it.px:it.px + it.tile] = t
-                del src
+            sources = (_placement(it, found[it.name][key]) for it in members
+                       if found[it.name].get(key) is not None)
+            atlas, has_alpha = compose.sheet(size, mt.fill, sources, inset, mt.is_normal,
+                                             keep_alpha=any(it.masked for it in members))
             name = texture_name(context, state, sname, key)
             path = os.path.join(out_dir, name + ext)
             images[key] = imaging.save(name, atlas, path, mt.colorspace, state.file_format, has_alpha)
@@ -632,8 +620,7 @@ def pack(context, progress=None):
         record.tag_atlas_material(mat, sname, [it.name for it in members], images.values())
         for it in members:
             new_mat[it.name] = mat
-            content = it.tile - 2 * inset
-            xform[it.name] = (content / size, (it.px + inset) / size, (it.py + inset) / size)
+            xform[it.name] = compose.uv_transform(it.tile, it.px, it.py, inset, size)
         # results (a snapshot, not live)
         r = state.results.add()
         r.kind = "SET"
