@@ -7,22 +7,13 @@ import re
 import bpy
 import numpy as np
 
-from . import density, imaging, maps, planner
+from . import density, imaging, maps, planner, record
 
-ATLAS_UV = "AtlasUV"
+ATLAS_UV = record.ATLAS_UV
 ATLAS_UV_PREV = "AtlasUV_prev"
 UV_NODE = "OM3D Atlas UV"
-P_ORIG = "om3d_atlas_orig"        # object: JSON list of original slot materials
-P_SRC_UV = "om3d_atlas_src_uv"    # mesh: name of the original UV layer
-P_RENAMED = "om3d_atlas_renamed"  # mesh: a pre-existing "AtlasUV" layer was renamed to this
-P_SET = "om3d_atlas_set"          # material: set name
-P_SOURCES = "om3d_atlas_sources"  # material: comma list of source materials
-P_IMAGES = "om3d_atlas_images"    # material: comma list of atlas images
 P_ISOLATED = "om3d_atlas_isolated"  # scene: JSON list of objects hidden by Show Only Packed
-P_FAKE = "om3d_atlas_fake"        # material: fake user set by Pack (Revert clears it)
 P_COLOR = "om3d_atlas_color"      # object: original viewport colour before Preview Colors
-P_WRITTEN = "om3d_atlas_written"  # scene: JSON list of {p, size, mtime} for files the last Pack wrote
-REVERTED_DIR = "_reverted"        # Revert moves the packed files here instead of deleting them
 BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # characters a file name can't hold
 
 EXT = {"TARGA": ".tga", "PNG": ".png"}
@@ -43,14 +34,6 @@ def map_types(context):
 
 def settings(state):
     return planner.Settings(int(state.max_size), state.target_td, state.inset, state.max_sets)
-
-
-def is_atlas_material(mat):
-    return mat is not None and P_SET in mat
-
-
-def packed_objects(context):
-    return [o for o in context.view_layer.objects if P_ORIG in o]
 
 
 # --------------------------------------------------------------------------
@@ -112,7 +95,7 @@ def used_materials(context):
     for obj in density.mesh_objects(context):
         for s in obj.material_slots:
             m = s.material
-            if m and not is_atlas_material(m) and m.name not in seen:
+            if m and not record.is_atlas_material(m) and m.name not in seen:
                 seen[m.name] = m
     return [seen[k] for k in sorted(seen)]
 
@@ -328,7 +311,7 @@ def problems(context):
     for label, text in (("Prefix", state.prefix), ("Suffix", state.suffix)):
         if BAD_NAME.search(text):
             out.append(f"{label} has a character a file name can't use")
-    if packed_objects(context):
+    if record.packed_objects():
         out.append("Scene is already packed: Revert first")
     active = [it for it in state.items if not it.exclude]
     if not active:
@@ -551,9 +534,10 @@ def _write_atlas_uv(mesh, slot_xform):
     Each slot's UVs are first moved back from their unit tile (UDIM-style layouts
     keep every material in its own tile), then scaled and offset into the atlas.
     A pre-existing layer called AtlasUV is renamed AtlasUV_prev (Revert names it back)."""
-    if ATLAS_UV in mesh.uv_layers and P_SRC_UV not in mesh:
+    renamed = None
+    if ATLAS_UV in mesh.uv_layers and not record.has_uv_note(mesh):
         mesh.uv_layers[ATLAS_UV].name = ATLAS_UV_PREV
-        mesh[P_RENAMED] = mesh.uv_layers[ATLAS_UV_PREV].name
+        renamed = mesh.uv_layers[ATLAS_UV_PREV].name
     src = density.source_uv(mesh)
     layers = []
     for l in mesh.uv_layers:
@@ -571,7 +555,8 @@ def _write_atlas_uv(mesh, slot_xform):
                                     float(src_uv[mask, 0].max()), float(src_uv[mask, 1].max())]) or (0, 0)
         new[mask, 0] = (src_uv[mask, 0] - tu) * sc + ou
         new[mask, 1] = (src_uv[mask, 1] - tv) * sc + ov
-    src_name = src.name
+    # noted before the layers are rebuilt, so Revert knows this mesh whatever happens next
+    record.remember_uv(mesh, src.name, renamed)
     while mesh.uv_layers:
         mesh.uv_layers.remove(mesh.uv_layers[0])
     first = mesh.uv_layers.new(name=ATLAS_UV)
@@ -581,7 +566,6 @@ def _write_atlas_uv(mesh, slot_xform):
         l.data.foreach_set("uv", a.ravel())
     mesh.uv_layers.active = mesh.uv_layers[ATLAS_UV]
     mesh.uv_layers[ATLAS_UV].active_render = True
-    mesh[P_SRC_UV] = src_name
 
 
 def _k(n):
@@ -595,8 +579,7 @@ def pack(context, progress=None):
     if bad:
         raise RuntimeError("; ".join(bad[:5]))
     # a new Pack starts a new list: files from an earlier Pack the user kept are theirs now
-    if P_WRITTEN in context.scene:
-        del context.scene[P_WRITTEN]
+    record.start_files(context.scene)
     types = map_types(context)
     types_by_key = {t.key: t for t in types}
     order = [t.key for t in types]
@@ -638,7 +621,7 @@ def pack(context, progress=None):
             path = os.path.join(out_dir, name + ext)
             images[key] = imaging.save(name, atlas, path, mt.colorspace, state.file_format, has_alpha)
             written.append(path)
-            record_written(context, path)  # straight away, so a failed Pack still knows its files
+            record.file_written(context.scene, path)
             del atlas
             if progress:
                 progress(name)
@@ -646,9 +629,7 @@ def pack(context, progress=None):
         mname = material_name(context, state, sname)
         mat = _make_material(mname, template.material, found[template.name], images, types_by_key,
                              masked=any(it.masked for it in members))
-        mat[P_SET] = sname
-        mat[P_SOURCES] = ",".join(it.name for it in members)
-        mat[P_IMAGES] = ",".join(i.name for i in images.values())
+        record.tag_atlas_material(mat, sname, [it.name for it in members], images.values())
         for it in members:
             new_mat[it.name] = mat
             content = it.tile - 2 * inset
@@ -680,7 +661,7 @@ def pack(context, progress=None):
             continue
         # record every user first: data-linked slots change for all users at once
         for o in objs:
-            o[P_ORIG] = json.dumps([s.material.name if s.material else "" for s in o.material_slots])
+            record.remember_slots(o)
         _write_atlas_uv(first.data, slot_x)
         meshes += 1
         for o in objs:
@@ -691,164 +672,20 @@ def pack(context, progress=None):
     state.results_dir = out_dir
     # originals now have no users; protect them so Revert still works after save + reopen
     for it in items:
-        m = it.material
-        if m is not None and not m.use_fake_user:
-            m.use_fake_user = True
-            m[P_FAKE] = True
+        record.protect_original(it.material)
     return {"sets": len(sets), "images": len(written), "meshes": meshes, "dir": out_dir}
 
 
-def _norm(path):
-    return os.path.normpath(os.path.abspath(path))
-
-
-def _same_path(a, b):
-    return os.path.normcase(_norm(a)) == os.path.normcase(_norm(b))
-
-
-def _records(scene):
-    """The written-files list as [{p, size, mtime}]. Lists saved by 0.4.3 and older hold
-    bare paths; those come back with size None and are never removed (can't be verified)."""
-    try:
-        raw = json.loads(scene.get(P_WRITTEN, "[]"))
-    except (TypeError, ValueError):
-        return []
-    out = []
-    for r in raw if isinstance(raw, list) else []:
-        if isinstance(r, str):
-            out.append({"p": r, "size": None, "mtime": None})
-        elif isinstance(r, dict) and isinstance(r.get("p"), str):
-            out.append({"p": r["p"], "size": r.get("size"), "mtime": r.get("mtime")})
-    return out
-
-
-def record_written(context, path):
-    """Remember a file Pack just wrote (an atlas texture or the layout PNG), with its size
-    and modified time. Revert only removes a file that still matches both."""
-    path = _norm(path)
-    recs = [r for r in _records(context.scene) if not _same_path(r["p"], path)]
-    try:
-        st = os.stat(path)
-        recs.append({"p": path, "size": st.st_size, "mtime": st.st_mtime_ns})
-    except OSError:
-        return
-    context.scene[P_WRITTEN] = json.dumps(recs)
-
-
-def written_files(context):
-    """Files the last Pack wrote that are still on disk."""
-    return [r["p"] for r in _records(context.scene) if os.path.isfile(r["p"])]
-
-
-# --------------------------------------------------------------------------
-# Revert
-# --------------------------------------------------------------------------
-
-def _unchanged(rec):
-    """True when the file on disk is still the one Pack wrote."""
-    if rec["size"] is None or rec["mtime"] is None:
-        return False
-    try:
-        st = os.stat(rec["p"])
-    except OSError:
-        return False
-    return st.st_size == rec["size"] and st.st_mtime_ns == rec["mtime"]
-
-
-def _delete_written(context, permanent=False):
-    """Take away the files the last Pack wrote. By default nothing is deleted: each file is
-    moved to a "_reverted" folder next to it, so a file another .blend still uses can be put
-    back. With permanent=True the files are deleted instead (no way back).
-    Either way the same checks apply:
-    A file is left alone when an image in this .blend still uses it, when it isn't a
-    texture, or when it changed since Pack (repainted, re-exported, or not ours at all).
-    Returns (moved, kept names, failed names)."""
-    in_use = {os.path.normcase(_norm(bpy.path.abspath(i.filepath, library=i.library)))
-              for i in bpy.data.images if i.filepath and i.users}
-    exts = set(EXT.values())
-    moved, kept, failed = 0, [], []
-    for rec in _records(context.scene):
-        p = rec["p"]
-        if not os.path.isfile(p):
-            continue
-        base = os.path.basename(p)
-        if os.path.normcase(_norm(p)) in in_use:
-            kept.append(base + " (still used in this file)")
-            continue
-        if os.path.splitext(p)[1].lower() not in exts or not _unchanged(rec):
-            kept.append(base + " (changed since Pack)")
-            continue
-        try:
-            if permanent:
-                os.remove(p)
-            else:
-                folder = os.path.join(os.path.dirname(p), REVERTED_DIR)
-                os.makedirs(folder, exist_ok=True)
-                os.replace(p, os.path.join(folder, base))
-            moved += 1
-        except OSError:
-            failed.append(base)
-    if P_WRITTEN in context.scene:
-        del context.scene[P_WRITTEN]
-    return moved, kept, failed
-
-
-def revert(context, delete_files=True, permanent=False):
-    objs = [o for o in bpy.data.objects if P_ORIG in o]
-    for o in objs:
-        names = json.loads(o[P_ORIG])
-        for s, n in zip(o.material_slots, names):
-            if n and n in bpy.data.materials:
-                s.material = bpy.data.materials[n]
-        del o[P_ORIG]
-    meshes = 0
-    for me in bpy.data.meshes:
-        if P_SRC_UV not in me:
-            continue
-        src = me[P_SRC_UV]
-        if ATLAS_UV in me.uv_layers:
-            me.uv_layers.remove(me.uv_layers[ATLAS_UV])
-        prev = me.get(P_RENAMED)
-        if prev and prev in me.uv_layers:
-            me.uv_layers[prev].name = ATLAS_UV
-            del me[P_RENAMED]
-        if src in me.uv_layers:
-            me.uv_layers.active = me.uv_layers[src]
-            me.uv_layers[src].active_render = True
-        del me[P_SRC_UV]
-        meshes += 1
-    mats = 0
-    for m in [m for m in bpy.data.materials if P_SET in m]:
-        if m.users:
-            continue
-        imgs = [i for i in m.get(P_IMAGES, "").split(",") if i]
-        bpy.data.materials.remove(m)
-        mats += 1
-        for n in imgs:
-            img = bpy.data.images.get(n)
-            if img is not None and img.users == 0:
-                bpy.data.images.remove(img)
-    for m in bpy.data.materials:
-        if P_FAKE in m:
-            m.use_fake_user = False
-            del m[P_FAKE]
-    for img in [i for i in bpy.data.images if i.get("om3d_atlas_layout") and i.users == 0]:
-        bpy.data.images.remove(img)
-    if delete_files:
-        deleted, kept, failed = _delete_written(context, permanent)
-    else:
-        deleted, kept, failed = 0, [], []
-        # the user is keeping these files: forget them, so no later Revert can take them
-        if P_WRITTEN in context.scene:
-            del context.scene[P_WRITTEN]
+def revert(context, files="MOVE"):
+    """Put the scene back. files: "MOVE", "DELETE" or "KEEP" (see record.restore)."""
+    r = record.restore(context.scene, files)
     state = context.scene.om3d_atlas
-    if delete_files and not (state.layout_path and os.path.isfile(state.layout_path)):
+    if files != "KEEP" and not (state.layout_path and os.path.isfile(state.layout_path)):
         state.layout_path = ""
     preview_restore(context, shading=False)
     state.results.clear()
     scan(context)
-    return {"objects": len(objs), "meshes": meshes, "materials": mats,
-            "deleted": deleted, "kept": kept, "failed": failed}
+    return r
 
 
 # --------------------------------------------------------------------------
@@ -885,14 +722,12 @@ OTHER = (0.18, 0.18, 0.18)
 
 def _set_of_object(obj, set_by_material):
     """Set name of the object's first slot that is in the plan (works before and after Pack)."""
-    names = []
-    if P_ORIG in obj:
-        names = json.loads(obj[P_ORIG])
-    else:
-        names = [s.material.name if s.material else "" for s in obj.material_slots]
-    for n in names:
-        if n in set_by_material:
-            return set_by_material[n]
+    mats = record.original_materials(obj)
+    if mats is None:
+        mats = [s.material for s in obj.material_slots]
+    for m in mats:
+        if m is not None and m.name in set_by_material:
+            return set_by_material[m.name]
     return None
 
 

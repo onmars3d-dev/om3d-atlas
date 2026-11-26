@@ -9,6 +9,8 @@ import os
 import bpy
 import numpy as np
 
+from . import record
+
 PANEL = 640     # px for a max-size sheet
 GAP = 30
 HEAD = 44
@@ -112,11 +114,11 @@ def render(context):
     px[..., 3] = 1.0
     name = image_name(state)
     old = bpy.data.images.get(name)
-    if old is not None and old.get("om3d_atlas_layout"):  # only replace our own layout image
+    if record.is_layout_image(old):  # only replace our own layout image
         bpy.data.images.remove(old)
     img = bpy.data.images.new(name, W, H)
     img.pixels.foreach_set(px.ravel())
-    img["om3d_atlas_layout"] = True
+    record.tag_layout_image(img)
     folder = bpy.path.abspath(state.output_dir)
     if bpy.data.filepath or not state.output_dir.startswith("//"):
         os.makedirs(folder, exist_ok=True)

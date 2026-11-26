@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- **Revert any scene packed with 0.4.5 or older before updating.** Pack now stores its notes in a new format, and this version can't revert a scene packed by an older one.
+- Revert puts the original materials back even if you renamed them while the scene was packed. Before, a renamed material left its objects on the atlas material.
+- The panel now counts every packed object in the file, including ones in an excluded collection or another scene. Before, hiding a packed object that way made the panel offer Pack again.
+- Revert's message says why a file was left in place: still used in this file, changed since Pack, or not a texture.
+- Removed the hidden `delete_files` option on the Revert operator (use `file_action='KEEP'`). `packer.revert` now takes `files='MOVE' | 'DELETE' | 'KEEP'`.
+- Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).
+
 ## v0.4.5 (2026-11-13)
 
 - Revert lets you choose what happens to the packed textures: Move (to the `_reverted` folder, the default), Delete (for good, handy while testing so old atlases don't pile up) or Keep. The choice is remembered until Blender closes. Delete follows the same safety rules as Move: only files the last Pack wrote, and only if they are unchanged since Pack.

@@ -12,7 +12,7 @@ import os
 
 import bpy
 
-from . import density, layout as atlas_layout, maps, packer, planner
+from . import density, layout as atlas_layout, ledger, maps, packer, planner, record
 
 
 def _read_version():
@@ -409,7 +409,7 @@ class OM3D_OT_atlas_pack(bpy.types.Operator):
         state.last_report = msg
         try:
             if atlas_layout.render(context) is not None and state.layout_path:
-                packer.record_written(context, state.layout_path)
+                record.file_written(context.scene, state.layout_path)
         except Exception as exc:              # a preview image must never fail the pack
             self.report({"WARNING"}, f"Layout image skipped: {exc}")
         self.report({"INFO"}, msg)
@@ -461,6 +461,11 @@ class OM3D_OT_atlas_material_preview(bpy.types.Operator):
         return {"FINISHED"}
 
 
+# Why Revert left a packed file where it is, in the artist's words.
+KEPT_WHY = {ledger.IN_USE: "still used in this file", ledger.CHANGED: "changed since Pack",
+            ledger.NOT_TEXTURE: "not a texture"}
+
+
 class OM3D_OT_atlas_revert(bpy.types.Operator):
     bl_idname = "om3d.atlas_revert"
     bl_label = "Revert"
@@ -477,8 +482,6 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
                                     "Handy while testing, so old atlases don't pile up"),
                ("KEEP", "Keep", "Leave them where they are")],
         default="MOVE")
-    # kept for scripts written against 0.4.3 / 0.4.4: False means the same as Keep
-    delete_files: bpy.props.BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
 
     @classmethod
     def poll(cls, context):
@@ -497,7 +500,7 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
     def draw(self, context):
         col = self.layout.column()
         col.label(text="Restore the original materials and remove AtlasUV")
-        files = packer.written_files(context)
+        files = record.files(context.scene)
         if not files:
             return
         col.separator()
@@ -509,7 +512,7 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
             box.alert = True
             box.label(text=f"{len(files)} files will be deleted for good. Undo can't restore them", icon="ERROR")
         elif self.file_action == "MOVE":
-            folder = os.path.join(os.path.dirname(files[0]), packer.REVERTED_DIR)
+            folder = os.path.join(os.path.dirname(files[0]), ledger.REVERTED_DIR)
             box.label(text=f"{len(files)} files move to {folder}", icon="FILE_FOLDER")
         else:
             box.label(text=f"{len(files)} files stay where they are", icon="CHECKMARK")
@@ -520,20 +523,22 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
         col.label(text="Files changed since Pack, or still used in this file, stay where they are")
 
     def execute(self, context):
-        action = self.file_action if self.delete_files else "KEEP"
-        r = packer.revert(context, delete_files=action != "KEEP", permanent=action == "DELETE")
+        action = self.file_action
+        r = packer.revert(context, files=action)
+        f = r["files"]
         context.scene.om3d_atlas.last_report = ""
         msg = f"Reverted {r['objects']} objects"
-        if r["deleted"] and action == "DELETE":
-            msg += f", deleted {r['deleted']} files"
-        elif r["deleted"]:
-            msg += f", moved {r['deleted']} files to {packer.REVERTED_DIR}"
-        if r["kept"]:
-            msg += f"; left in place: {', '.join(r['kept'][:3])}"
-            if len(r["kept"]) > 3:
-                msg += f" and {len(r['kept']) - 3} more"
-        if r["failed"]:
-            msg += f"; couldn't remove {', '.join(r['failed'][:3])}"
+        if f.taken and action == "DELETE":
+            msg += f", deleted {f.taken} files"
+        elif f.taken:
+            msg += f", moved {f.taken} files to {ledger.REVERTED_DIR}"
+        if f.kept:
+            kept = [f"{name} ({KEPT_WHY[why]})" for name, why in f.kept]
+            msg += f"; left in place: {', '.join(kept[:3])}"
+            if len(kept) > 3:
+                msg += f" and {len(kept) - 3} more"
+        if f.failed:
+            msg += f"; couldn't remove {', '.join(f.failed[:3])}"
             self.report({"WARNING"}, msg)
         else:
             self.report({"INFO"}, msg)
@@ -680,7 +685,7 @@ class _AtlasStep:
         """Grey out a step that can't be used yet. Returns (layout, state, ok)."""
         layout = self.layout
         state = context.scene.om3d_atlas
-        if block_when_packed and packer.packed_objects(context):
+        if block_when_packed and record.packed_objects():
             layout.label(text="Packed. Revert in step 5 to change this", icon="LOCKED")
             return layout, state, False
         if need_scan and not len(state.items):
@@ -697,7 +702,7 @@ class OM3D_PT_atlas(bpy.types.Panel):
 
     def draw(self, context):
         state = context.scene.om3d_atlas
-        packed = packer.packed_objects(context)
+        packed = record.packed_objects()
         if packed:
             self.layout.label(text=f"Packed: {len(packed)} objects", icon="CHECKMARK")
         elif len(state.items):
@@ -884,7 +889,7 @@ class OM3D_PT_atlas_5_pack(_AtlasStep, bpy.types.Panel):
         layout, state, ok = self.gate(context, block_when_packed=False)
         if not ok:
             return
-        if packer.packed_objects(context):
+        if record.packed_objects():
             if state.last_report:
                 layout.label(text=state.last_report, icon="CHECKMARK")
             layout.operator("om3d.atlas_revert", icon="LOOP_BACK")

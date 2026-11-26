@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The pack record: everything Pack has to remember so that Revert can undo it.
+
+Pack tells this module what it is about to change (remember_slots, remember_uv,
+tag_atlas_material, protect_original, file_written). Revert, the panel and the Revert
+dialog ask it (packed_objects, files, restore). Where the notes are kept - which custom
+properties, on which datablocks, in what format - is this module's business only.
+
+Original materials are stored as pointers, not names, so renaming a material while the
+scene is packed doesn't break Revert, and a material with no other user survives a save.
+"""
+import os
+
+import bpy
+
+from . import ledger
+
+ATLAS_UV = "AtlasUV"
+
+_SLOTS = "om3d_atlas_orig"         # object: {"count": n, "<slot index>": material}
+_SRC_UV = "om3d_atlas_src_uv"      # mesh: name of the UV layer that was active before Pack
+_RENAMED = "om3d_atlas_renamed"    # mesh: a layer already called AtlasUV was renamed to this
+_SET = "om3d_atlas_set"            # atlas material: set name
+_SOURCES = "om3d_atlas_sources"    # atlas material: comma list of the materials it replaced
+_IMAGES = "om3d_atlas_images"      # atlas material: comma list of its atlas images
+_FAKE = "om3d_atlas_fake"          # original material: Pack switched its fake user on
+_LAYOUT = "om3d_atlas_layout"      # image: the layout preview Pack rendered
+_FILES = "om3d_atlas_written"      # scene: ledger text (files the last Pack wrote)
+
+
+# --------------------------------------------------------------------------
+# What is packed
+# --------------------------------------------------------------------------
+
+def packed_objects():
+    """Every object in the file that Pack changed and Revert hasn't put back yet."""
+    return [o for o in bpy.data.objects if _SLOTS in o]
+
+
+def original_materials(obj):
+    """The materials an object had in its slots before Pack (None for an empty slot),
+    or None when the object isn't packed."""
+    if _SLOTS not in obj:
+        return None
+    slots = obj[_SLOTS]
+    return [slots.get(str(i)) for i in range(slots["count"])]
+
+
+def is_atlas_material(mat):
+    return mat is not None and _SET in mat
+
+
+# --------------------------------------------------------------------------
+# Pack: remember before changing
+# --------------------------------------------------------------------------
+
+def remember_slots(obj):
+    """Note the materials in an object's slots. Call before swapping any of them."""
+    slots = {"count": len(obj.material_slots)}
+    for i, s in enumerate(obj.material_slots):
+        if s.material is not None:
+            slots[str(i)] = s.material
+    obj[_SLOTS] = slots
+
+
+def has_uv_note(mesh):
+    return _SRC_UV in mesh
+
+
+def remember_uv(mesh, source_layer, renamed_layer=None):
+    """Note which UV layer the mesh used before Pack, and the new name of a layer that was
+    already called AtlasUV. Call before the mesh's UV layers are rebuilt."""
+    mesh[_SRC_UV] = source_layer
+    if renamed_layer:
+        mesh[_RENAMED] = renamed_layer
+
+
+def tag_atlas_material(mat, set_name, sources, images):
+    """Mark a material Pack created, so Revert can remove it and its images."""
+    mat[_SET] = set_name
+    mat[_SOURCES] = ",".join(sources)
+    mat[_IMAGES] = ",".join(i.name for i in images)
+
+
+def protect_original(mat):
+    """Keep a replaced material in the file even when nothing uses it any more."""
+    if mat is not None and not mat.use_fake_user:
+        mat.use_fake_user = True
+        mat[_FAKE] = True
+
+
+def tag_layout_image(image):
+    image[_LAYOUT] = True
+
+
+def is_layout_image(image):
+    return image is not None and bool(image.get(_LAYOUT))
+
+
+# --------------------------------------------------------------------------
+# Files Pack wrote
+# --------------------------------------------------------------------------
+
+def _ledger(scene):
+    return ledger.Ledger.from_text(scene.get(_FILES))
+
+
+def _store(scene, led):
+    if led.files():
+        scene[_FILES] = led.to_text()
+    elif _FILES in scene:
+        del scene[_FILES]
+
+
+def start_files(scene):
+    """A new Pack starts a new list: files an earlier Pack left behind are the user's now."""
+    if _FILES in scene:
+        del scene[_FILES]
+
+
+def file_written(scene, path):
+    """Note a file Pack just wrote. Call straight after writing it, so a Pack that stops
+    halfway still knows its files."""
+    led = _ledger(scene)
+    led.record(path)
+    _store(scene, led)
+
+
+def files(scene):
+    """Files the last Pack wrote that are still on disk."""
+    return _ledger(scene).files()
+
+
+def _images_in_use():
+    return [os.path.abspath(bpy.path.abspath(i.filepath, library=i.library))
+            for i in bpy.data.images if i.filepath and i.users]
+
+
+# --------------------------------------------------------------------------
+# Revert
+# --------------------------------------------------------------------------
+
+def _restore_slots(obj):
+    slots = obj[_SLOTS]
+    for i, s in enumerate(obj.material_slots):
+        mat = slots.get(str(i))
+        if mat is not None:
+            s.material = mat
+    del obj[_SLOTS]
+
+
+def _restore_uv(mesh):
+    src = mesh[_SRC_UV]
+    if ATLAS_UV in mesh.uv_layers:
+        mesh.uv_layers.remove(mesh.uv_layers[ATLAS_UV])
+    prev = mesh.get(_RENAMED)
+    if prev and prev in mesh.uv_layers:
+        mesh.uv_layers[prev].name = ATLAS_UV
+    if _RENAMED in mesh:
+        del mesh[_RENAMED]
+    if src in mesh.uv_layers:
+        mesh.uv_layers.active = mesh.uv_layers[src]
+        mesh.uv_layers[src].active_render = True
+    del mesh[_SRC_UV]
+
+
+def restore(scene, files="MOVE"):
+    """Undo everything the record knows about, across the whole file.
+
+    files: what happens to the files the last Pack wrote.
+      "MOVE"    unchanged ones go to a "_reverted" folder next to them
+      "DELETE"  unchanged ones are deleted for good
+      "KEEP"    they stay, and are forgotten so no later Revert can take them
+    Returns a dict: objects, meshes, materials (counts), and files (a ledger.Result).
+    """
+    objs = packed_objects()
+    for o in objs:
+        _restore_slots(o)
+    meshes = [me for me in bpy.data.meshes if _SRC_UV in me]
+    for me in meshes:
+        _restore_uv(me)
+    mats = 0
+    for m in [m for m in bpy.data.materials if _SET in m]:
+        if m.users:
+            continue
+        names = [n for n in m.get(_IMAGES, "").split(",") if n]
+        bpy.data.materials.remove(m)
+        mats += 1
+        for n in names:
+            img = bpy.data.images.get(n)
+            if img is not None and img.users == 0:
+                bpy.data.images.remove(img)
+    for m in bpy.data.materials:
+        if _FAKE in m:
+            m.use_fake_user = False
+            del m[_FAKE]
+    for img in [i for i in bpy.data.images if is_layout_image(i) and i.users == 0]:
+        bpy.data.images.remove(img)
+    led = _ledger(scene)
+    if files == "KEEP":
+        result = ledger.Result()
+    else:
+        result = led.take_away(in_use=_images_in_use(), permanent=files == "DELETE")
+    if _FILES in scene:
+        del scene[_FILES]
+    return {"objects": len(objs), "meshes": len(meshes), "materials": mats, "files": result}
