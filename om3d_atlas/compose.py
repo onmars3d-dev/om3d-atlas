@@ -65,6 +65,16 @@ def resample(a, size):
     return _bilinear(a, size, size).astype(np.float32, copy=False)
 
 
+def linear_to_srgb(a):
+    """Encode the RGB of a linear float array as sRGB, in place. Alpha is left alone.
+    Blender holds 16-bit and float textures as linear values; an 8-bit sRGB sheet needs
+    them encoded, or the tile comes out too dark."""
+    rgb = np.clip(a[..., :3], 0.0, 1.0)
+    low = rgb <= 0.0031308
+    a[..., :3] = np.where(low, rgb * 12.92, 1.055 * np.power(rgb, 1.0 / 2.4) - 0.055)
+    return a
+
+
 def renormalize(a):
     v = a[..., :3] * 2.0 - 1.0
     v /= np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-6)

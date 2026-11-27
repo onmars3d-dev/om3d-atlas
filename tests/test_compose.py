@@ -168,5 +168,18 @@ class UvTiles(unittest.TestCase):
         np.testing.assert_allclose(src_uv, [[0.5, 0.5]])
 
 
+class LinearToSrgb(unittest.TestCase):
+    def test_mid_grey_is_encoded_and_alpha_is_left_alone(self):
+        a = np.full((2, 2, 4), 0.2140, np.float32)
+        a[..., 3] = 0.25
+        out = compose.linear_to_srgb(a)
+        np.testing.assert_allclose(out[..., :3], 0.5, atol=0.002)
+        np.testing.assert_allclose(out[..., 3], 0.25)
+
+    def test_black_and_white_stay_put_and_values_above_one_are_clipped(self):
+        a = np.array([[[0.0, 1.0, 4.0, 1.0]]], np.float32)
+        np.testing.assert_allclose(compose.linear_to_srgb(a)[0, 0], [0.0, 1.0, 1.0, 1.0], atol=1e-5)
+
+
 if __name__ == "__main__":
     unittest.main()

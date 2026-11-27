@@ -10,6 +10,8 @@ import os
 import bpy
 import numpy as np
 
+from . import compose
+
 
 def load(image):
     w, h = image.size
@@ -38,11 +40,15 @@ def tile_path(image, tile):
     return path if os.path.exists(path) else None
 
 
-def load_source(image, tile=(0, 0)):
+def load_source(image, tile=(0, 0), as_srgb=False):
     """(pixels, channels) of a source texture. For a UDIM (TILED) image, Image.pixels only
-    holds the first tile, so the tile file the material's UVs point at is loaded instead."""
+    holds the first tile, so the tile file the material's UVs point at is loaded instead.
+
+    as_srgb: the pixels are going into an 8-bit sRGB sheet. A 16-bit or float source is
+    held by Blender as linear values, so it is encoded here; an 8-bit one already is."""
     if image.source != "TILED":
-        return load(image), image.channels
+        a = load(image)
+        return (compose.linear_to_srgb(a) if as_srgb and image.is_float else a), image.channels
     path = tile_path(image, tile)
     if path is None:
         raise RuntimeError(f"{image.name}: UDIM tile {udim_number(tile)} not found on disk")
@@ -50,7 +56,8 @@ def load_source(image, tile=(0, 0)):
     try:
         tmp.colorspace_settings.name = image.colorspace_settings.name
         tmp.alpha_mode = image.alpha_mode
-        return load(tmp), tmp.channels
+        a = load(tmp)
+        return (compose.linear_to_srgb(a) if as_srgb and tmp.is_float else a), tmp.channels
     finally:
         bpy.data.images.remove(tmp)
 

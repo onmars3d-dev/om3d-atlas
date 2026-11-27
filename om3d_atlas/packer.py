@@ -68,13 +68,17 @@ def texture_name(context, state, set_name, key):
 _op_cache = {}
 
 
-def transparent_fraction(image, tile=(0, 0)):
-    """Share of pixels below 0.5 in an opacity map (R channel). Cached.
-    For a UDIM image, reads the tile the material uses."""
-    key = (image.name, image.filepath, tuple(image.size), tuple(tile) if image.source == "TILED" else None)
+def transparent_fraction(image, tile=(0, 0), channel=0):
+    """Share of pixels below 0.5 in an opacity map (R channel), or with channel=3 in the
+    alpha of a base colour map. Cached. For a UDIM image, reads the tile the material uses."""
+    key = (image.name, image.filepath, tuple(image.size),
+           tuple(tile) if image.source == "TILED" else None, channel)
     if key not in _op_cache:
-        a, _ = imaging.load_source(image, tile)
-        _op_cache[key] = float((a[..., 0] < 0.5).mean())
+        a, channels = imaging.load_source(image, tile)
+        if channel == 3 and channels < 4:
+            _op_cache[key] = 0.0
+        else:
+            _op_cache[key] = float((a[..., channel] < 0.5).mean())
         del a
     return _op_cache[key]
 
@@ -154,21 +158,27 @@ def _scan(context):
         # opacity: real transparency, or an OP map that is basically solid
         it.op_transparent = -1.0
         it.op_note = ""
-        if OP_KEY in found:
+        alpha_node = None if OP_KEY in found else maps.base_alpha_node(m, found, types)
+        it.op_in_base = alpha_node is not None
+        if OP_KEY in found or alpha_node is not None:
+            what = "alpha" if alpha_node is not None else "OP map"
             try:
-                frac = transparent_fraction(found[OP_KEY].image, tile)
+                if alpha_node is not None:
+                    frac = transparent_fraction(alpha_node.image, tile, channel=3)
+                else:
+                    frac = transparent_fraction(found[OP_KEY].image, tile)
             except RuntimeError:
                 frac = 1.0
             it.op_transparent = frac * 100.0
             if it.op_mode == "OPAQUE":
                 it.masked = False
-                it.op_note = "Forced opaque: OP map ignored"
+                it.op_note = f"Forced opaque: {what} ignored"
             elif it.op_mode == "MASKED":
                 it.masked = True
             else:
                 it.masked = frac >= solid_limit
                 if not it.masked:
-                    it.op_note = f"OP ignored: {100 - frac * 100:.2f}% solid"
+                    it.op_note = f"{what[0].upper() + what[1:]} ignored: {100 - frac * 100:.2f}% solid"
         else:
             it.masked = False
         eff = effective_found(it, found)
@@ -200,6 +210,18 @@ def _scan(context):
         if not found:
             notes.append("No textures found")
         it.note = " | ".join(notes)
+        # things Pack will leave behind: shown as warnings, they don't block
+        warn = []
+        if rest:
+            warn.append("texture not packed (not a known map type): "
+                        + _names(sorted(n.image.name for n in rest)))
+        moved = [k for k in maps.mapped(found)]
+        if moved:
+            warn.append("Mapping node is dropped on " + ", ".join(moved))
+        deep = sorted({n.image.name for n in found.values() if n.image.is_float})
+        if deep:
+            warn.append("16-bit or float texture, the atlas is written 8-bit: " + _names(deep))
+        it.warn = " | ".join(warn)
         it.uv_error = bool(out or no_uv or udim_err or no_data)
         it.udim = bool(udim)
         if not found:
@@ -327,6 +349,11 @@ def problems(context):
             out.append(f"{it.name}: {it.note}")
     names = {it.name for it in active}
     out += _shared_mesh_conflicts(context, names)
+    # a change to linked data lasts until the file is closed, then it is gone
+    linked = sorted(o.name for o in density.mesh_objects(context)
+                    if will_pack(o, names) and (o.library or o.data.library or o.override_library))
+    if linked:
+        out.append("Linked from another file (make it local, or leave its materials out): " + _names(linked))
     # Pack adds one UV map (AtlasUV); Blender allows 8 per mesh
     full = []
     seen = set()
@@ -362,6 +389,9 @@ def warnings(context):
         out.append(f"Below {state.target_td:g} px/cm: {_names(low, 3)}")
     if not state.prefix.strip():
         out.append("No prefix: names will be M_<Set>")
+    for it in state.items:
+        if not it.exclude and it.warn:
+            out += [f"{it.name}: {w}" for w in it.warn.split(" | ")]
     return out
 
 
@@ -463,9 +493,10 @@ def _wire_missing(nt, node, mtype, uv_node):
         nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
 
 
-def _make_material(name, template, found_template, images, types_by_key, masked=True):
+def _make_material(name, template, found_template, images, types_by_key, masked=True, alpha_key=None):
     """Copy *template*, swap its images for the atlas ones, drop maps the set
-    doesn't have (an ignored OP), add maps the template lacks."""
+    doesn't have (an ignored OP), add maps the template lacks.
+    alpha_key: the map whose alpha channel carries the set's transparency, if any."""
     old = bpy.data.materials.get(name)
     if old is not None:
         if old.users:
@@ -512,6 +543,12 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
             for l in list(bsdf.inputs["Alpha"].links):
                 nt.links.remove(l)
             bsdf.inputs["Alpha"].default_value = 1.0
+    elif alpha_key in images:
+        # transparency lives in this map's alpha; a template that was opaque has no link for it
+        bsdf = maps._principled(nt)
+        node = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image == images[alpha_key]), None)
+        if bsdf is not None and node is not None and not bsdf.inputs["Alpha"].is_linked:
+            nt.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
     return mat
 
 
@@ -563,9 +600,9 @@ def _k(n):
     return f"{n // 1024}K" if n >= 1024 and n % 1024 == 0 else str(n)
 
 
-def _placement(it, node):
+def _placement(it, node, as_srgb=False):
     """One plan item's source texture, loaded now, and where its tile goes."""
-    pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v))
+    pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v), as_srgb)
     return compose.Placement(pixels, channels, it.tile, it.px, it.py)
 
 
@@ -601,7 +638,7 @@ def pack(context, progress=None):
         images = {}
         for key in roles:
             mt = types_by_key[key]
-            sources = (_placement(it, found[it.name][key]) for it in members
+            sources = (_placement(it, found[it.name][key], mt.colorspace == "sRGB") for it in members
                        if found[it.name].get(key) is not None)
             atlas, has_alpha = compose.sheet(size, mt.fill, sources, inset, mt.is_normal,
                                              keep_alpha=any(it.masked for it in members))
@@ -615,8 +652,11 @@ def pack(context, progress=None):
                 progress(name)
         template = max(members, key=lambda it: len(found[it.name]))
         mname = material_name(context, state, sname)
+        alpha_key = None
+        if any(it.masked and it.op_in_base for it in members):
+            alpha_key = next((k for k in roles if types_by_key[k].socket == "BASE"), None)
         mat = _make_material(mname, template.material, found[template.name], images, types_by_key,
-                             masked=any(it.masked for it in members))
+                             masked=any(it.masked for it in members), alpha_key=alpha_key)
         record.tag_atlas_material(mat, sname, [it.name for it in members], images.values())
         for it in members:
             new_mat[it.name] = mat

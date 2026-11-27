@@ -132,5 +132,34 @@ def discover(material, types):
     return found, rest
 
 
+def base_alpha_node(material, found, types):
+    """The base colour image node when its own Alpha output drives the shader's Alpha
+    (hair cards, lashes), or None. A separate opacity map always wins."""
+    if not material or not material.node_tree:
+        return None
+    if any(t.key in found for t in types if t.socket == "ALPHA"):
+        return None
+    bsdf = _principled(material.node_tree)
+    sock = bsdf.inputs.get("Alpha") if bsdf else None
+    if sock is None or not sock.is_linked:
+        return None
+    feeding = [node.as_pointer() for node, _ in _upstream_images(sock)]
+    for t in types:
+        node = found.get(t.key) if t.socket == "BASE" else None
+        if node is not None and node.as_pointer() in feeding:
+            return node
+    return None
+
+
+def mapped(found):
+    """Keys of the maps whose image node is fed by a Mapping node. Pack places every
+    atlas texture with AtlasUV, so that Mapping is dropped."""
+    out = []
+    for key, node in found.items():
+        if any(l.from_node.type == "MAPPING" for l in node.inputs["Vector"].links):
+            out.append(key)
+    return out
+
+
 def source_resolution(found):
     return max((max(n.image.size) for n in found.values() if n.image), default=0)

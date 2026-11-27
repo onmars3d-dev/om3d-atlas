@@ -245,6 +245,8 @@ class OM3D_AT_Item(bpy.types.PropertyGroup):
                                     description="How the opacity map is treated")
     masked: bpy.props.BoolProperty()
     op_transparent: bpy.props.FloatProperty(default=-1)
+    op_in_base: bpy.props.BoolProperty()    # transparency comes from the base colour's alpha
+    warn: bpy.props.StringProperty()        # what Pack will leave behind, " | " separated
     op_note: bpy.props.StringProperty()
     roles: bpy.props.StringProperty()
     roles_raw: bpy.props.StringProperty()
@@ -744,7 +746,8 @@ class OM3D_PT_atlas_2_choose(_AtlasStep, bpy.types.Panel):
         col.label(text=f"{it.name}: {it.object_count} objects", icon="MATERIAL")
         col.label(text=f"Maps: {it.roles_raw or 'none'}  ({_k(it.src_res)} source)")
         if it.op_transparent >= 0:
-            col.label(text=f"Opacity map: {it.op_transparent:.3f}% transparent")
+            src = "Base colour alpha" if it.op_in_base else "Opacity map"
+            col.label(text=f"{src}: {it.op_transparent:.3f}% transparent")
             col.prop(it, "op_mode")
             if it.op_note:
                 col.label(text=it.op_note, icon="INFO")

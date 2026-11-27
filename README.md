@@ -25,7 +25,7 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 
 ## How it plans
 
-- **Map discovery:** follows the shader nodes first (Base Color = D, Separate Color into Roughness/Metallic = ORM, image behind a Normal Map = N, Alpha = OP). Filename suffixes (`_D`, `_ORM`, `_N`, `_OP`, `_E`) are the fallback and can be edited in preferences.
+- **Map discovery:** follows the shader nodes first (Base Color = D, Separate Color into Roughness/Metallic = ORM, image behind a Normal Map = N, Alpha = OP, or the Base Color texture's own alpha when that is what drives Alpha). Filename suffixes (`_D`, `_ORM`, `_N`, `_OP`, `_E`) are the fallback and can be edited in preferences.
 - **Texel density:** per object, area-weighted px/cm at the tile size it would get after padding. A material is judged by its worst visible object. Hidden objects are skipped by default, and any object can be set to Ignore in density (e.g. a base mesh under fur cards). The target defaults to 10 px/cm.
 - **Opacity:** a material is masked only if its OP map has real transparency (more than 0.1% transparent pixels). There's a per-material override (Auto / Opaque / Masked). Auto Plan never puts opaque and masked in the same set.
 - **Auto Plan:** opaque and masked groups are packed separately with first-fit decreasing into max-size sheets on a quadtree grid (power-of-two square tiles down to 1/8 of the sheet width). Each sheet then shrinks to the smallest size that holds it. Fill Empty Space grows tiles into leftover room, lowest density first.
@@ -34,7 +34,7 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 
 ## Output
 
-- Atlas materials are copies of the set member with the most maps, with images swapped to the atlas maps and every image and Normal Map node pointed at `AtlasUV`. Custom nodes and blend settings are kept.
+- Atlas materials are copies of the set member with the most maps, with images swapped to the atlas maps and every image and Normal Map node pointed at `AtlasUV`. Custom nodes and blend settings are kept, except Mapping nodes on the packed textures: those are dropped, and step 5 warns about it.
 - Textures go to `//Textures/Atlas` as TGA by default (PNG optional), plus `<Prefix>_Layout.png`, a picture of the plan.
 - Downsampling is 2x2 box averaging per halving, then bilinear. Normals are renormalized and keep their convention (DirectX stays DirectX). Alpha is kept when a source tile has it.
 - Atlas Padding: 8 px per tile edge by default, filled by edge-extend.

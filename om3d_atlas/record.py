@@ -9,6 +9,7 @@ properties, on which datablocks, in what format - is this module's business only
 Original materials are stored as pointers, not names, so renaming a material while the
 scene is packed doesn't break Revert, and a material with no other user survives a save.
 """
+import json
 import os
 
 import bpy
@@ -43,6 +44,13 @@ def original_materials(obj):
     if _SLOTS not in obj:
         return None
     slots = obj[_SLOTS]
+    if isinstance(slots, str):
+        # packed by 0.4.5 or older: a JSON list of material names
+        try:
+            names = json.loads(slots)
+        except ValueError:
+            return []
+        return [bpy.data.materials.get(n) if n else None for n in names]
     return [slots.get(str(i)) for i in range(slots["count"])]
 
 
@@ -141,9 +149,7 @@ def _images_in_use():
 # --------------------------------------------------------------------------
 
 def _restore_slots(obj):
-    slots = obj[_SLOTS]
-    for i, s in enumerate(obj.material_slots):
-        mat = slots.get(str(i))
+    for s, mat in zip(obj.material_slots, original_materials(obj)):
         if mat is not None:
             s.material = mat
     del obj[_SLOTS]
