@@ -816,10 +816,6 @@ def _write_atlas_uv(mesh, slot_xform):
     mesh.uv_layers[ATLAS_UV].active_render = True
 
 
-def _k(n):
-    return f"{n // 1024}K" if n >= 1024 and n % 1024 == 0 else str(n)
-
-
 def _source_node(it, found, mtype, types):
     """(image node that fills an item's tile in this map's sheet or None, True when the map
     is in that image's alpha). Opacity can be in an opacity map or in the base colour's alpha."""
@@ -933,12 +929,12 @@ def pack(context, progress=None):
         r.kind = "SET"
         r.name = sname
         kind = "masked" if any(it.masked for it in members) else "opaque"
-        r.text = f"{mname}  {_k(size)}, {len(members)} tiles, {kind}"
+        r.text = f"{mname}  {planner.size_label(size)}, {len(members)} tiles, {kind}"
         for it in sorted(members, key=lambda it: (-it.tile, it.name)):
             r = state.results.add()
             r.kind = "TILE"
             r.name = sname
-            r.text = f"{it.name}  {_k(it.tile)}  {it.td_tile:.1f} px/cm"
+            r.text = f"{it.name}  {planner.size_label(it.tile)}  {it.td_tile:.1f} px/cm"
         for img in images.values():
             r = state.results.add()
             r.kind = "TEX"

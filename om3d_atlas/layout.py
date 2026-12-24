@@ -9,7 +9,7 @@ import os
 import bpy
 import numpy as np
 
-from . import imaging, record
+from . import imaging, planner, record
 
 PANEL = 640     # px for a max-size sheet
 GAP = 30
@@ -34,10 +34,6 @@ def _short(name):
         if name.endswith(end) and len(name) > len(end):
             return name[: -len(end)].rstrip("_")
     return name
-
-
-def _k(size):
-    return f"{size // 1024}K" if size >= 1024 and size % 1024 == 0 else str(size)
 
 
 def image_name(state):
@@ -94,7 +90,7 @@ def render(context):
                     blf.color(font, 0.95, 0.95, 0.95, 1)
                     blf.position(font, ox, oy + PANEL + 14, 0)
                     kind = "masked" if st.masked else "opaque"
-                    blf.draw(font, f"{st.name}  {_k(st.size)}  {kind}  {round(st.fill * 100)}% used")
+                    blf.draw(font, f"{st.name}  {planner.size_label(st.size)}  {kind}  {round(st.fill * 100)}% used")
                     for j, it in enumerate(sorted(members.get(st.name, []), key=lambda x: (-x.tile, x.name))):
                         r, g, b = colorsys.hsv_to_rgb((i * 0.29 + j * 0.13) % 1.0, 0.55, 0.75)
                         bx, by, bs = ox + it.px * sc, oy + it.py * sc, it.tile * sc
@@ -109,7 +105,7 @@ def render(context):
                         blf.draw(font, _short(it.name))
                         blf.position(font, bx + 8, by + bs - 2 * size - 14, 0)
                         td = f"{it.td_tile:.1f} px/cm" if it.td_tile >= 0 else "-"
-                        blf.draw(font, f"{_k(it.tile)}  {td}{'  LOW' if low else ''}")
+                        blf.draw(font, f"{planner.size_label(it.tile)}  {td}{'  LOW' if low else ''}")
                     for (x0, y0, w0, h0) in ((ox, oy, side, 2), (ox, oy + side - 2, side, 2),
                                              (ox, oy, 2, side), (ox + side - 2, oy, 2, side)):
                         _rect(shader, x0, y0, w0, h0, (0.9, 0.9, 0.9, 1))

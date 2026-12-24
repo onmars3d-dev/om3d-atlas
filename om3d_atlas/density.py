@@ -134,10 +134,3 @@ def worst(stats, res, include_hidden):
         if best[0] is None or td < best[0]:
             best = (td, st.obj.name)
     return best
-
-
-def td_at_tile(td_src, src_res, tile, inset):
-    """Density after the source is resampled into a tile with an inset."""
-    if not td_src or not src_res:
-        return None
-    return td_src * max(tile - 2 * inset, 1) / src_res

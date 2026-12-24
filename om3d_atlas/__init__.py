@@ -30,12 +30,6 @@ def _read_version():
 VERSION = _read_version()
 
 
-def _k(n):
-    if n >= 1024 and n % 1024 == 0:
-        return f"{n // 1024}K"
-    return str(n)
-
-
 def _relayout(self, context):
     if packer.SUPPRESS:
         return
@@ -86,13 +80,13 @@ _enum_cache = {}
 
 def _tile_items(self, context):
     """Tile dropdown: 'Auto 2K' shows what Auto picked; the rest force a size."""
-    auto = f"Auto {_k(self.tile)}" if self.tile else "Auto"
+    auto = f"Auto {planner.size_label(self.tile)}" if self.tile else "Auto"
     if self.plan_note == "fill":
         auto += " (filled)"
     elif self.plan_note == "budget":
         auto += " (shrunk)"
     items = [("0", auto, "Smallest tile that meets the density target (Auto Plan may grow it to fill free space)", 0)]
-    items += [(str(z), _k(z), f"Force a {_k(z)} tile", i + 1)
+    items += [(str(z), planner.size_label(z), f"Force a {planner.size_label(z)} tile", i + 1)
               for i, z in enumerate((256, 512, 1024, 2048, 4096, 8192))]
     _enum_cache[("tile", self.name)] = items
     return items
@@ -789,7 +783,7 @@ class OM3D_PT_atlas_2_choose(_AtlasStep, bpy.types.Panel):
         b = layout.box()
         col = b.column(align=True)
         col.label(text=f"{it.name}: {it.object_count} objects", icon="MATERIAL")
-        col.label(text=f"Maps: {it.roles_raw or 'none'}  ({_k(it.src_res)} source)")
+        col.label(text=f"Maps: {it.roles_raw or 'none'}  ({planner.size_label(it.src_res)} source)")
         if it.op_transparent >= 0:
             src = "Base colour alpha" if it.op_in_base else "Opacity map"
             col.label(text=f"{src}: {it.op_transparent:.3f}% transparent")
@@ -886,10 +880,10 @@ class OM3D_PT_atlas_4_plan(_AtlasStep, bpy.types.Panel):
                     sw = head.row()
                     sw.ui_units_x = 1
                     sw.prop(st, "color", text="")
-                head.label(text=f"{name}   {_k(st.size)}   {st.fill * 100:.0f}% used   {kind}",
+                head.label(text=f"{name}   {planner.size_label(st.size)}   {st.fill * 100:.0f}% used   {kind}",
                            icon="ERROR" if st.mixed else "TEXTURE")
             else:
-                head.label(text=f"{name}   does not fit {_k(int(state.max_size))}", icon="CANCEL")
+                head.label(text=f"{name}   does not fit {planner.size_label(int(state.max_size))}", icon="CANCEL")
             if name:
                 op = head.operator("om3d.atlas_rename_set", text="", icon="GREASEPENCIL", emboss=False)
                 op.old = name

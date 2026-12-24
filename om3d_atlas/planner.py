@@ -13,6 +13,11 @@ FLAG_CLAMP = "CLAMP"      # override larger than the source, clamped
 FLAG_NOFIT = "NOFIT"      # set does not fit in the max atlas size
 
 
+def size_label(n):
+    """2048 as 2K, 1500 as 1500."""
+    return f"{n // 1024}K" if n >= 1024 and n % 1024 == 0 else str(n)
+
+
 class Settings:
     def __init__(self, max_size=4096, target=10.0, inset=8, max_sets=0):
         self.max_size = int(max_size)
