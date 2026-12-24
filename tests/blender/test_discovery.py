@@ -36,6 +36,48 @@ class HeightThroughBump(SceneCase):
         self.assertTrue(any("not packed" in w and "Rock_Height" in w for w in self.warnings()), self.warnings())
 
 
+class SeveralTexturesInOneInput(SceneCase):
+    def mixed(self, factor=None, a=None, b=None):
+        """A material whose Base Color is a Mix node. Returns {map key: file name}."""
+        self.mat = material("Body")
+        nt = self.mat.node_tree
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        colour = [s for s in mix.inputs if s.type == "RGBA"]
+        for sock, name in ((mix.inputs[0], factor), *zip(colour, (a, b))):
+            if name:
+                nt.links.new(add_texture(self.mat, self.image(name, GREY), name).outputs[0], sock)
+        nt.links.new(next(s for s in mix.outputs if s.type == "RGBA"), bsdf(self.mat).inputs["Base Color"])
+        return self.found()
+
+    def found(self):
+        found, _rest = maps.discover(self.mat, maps.defaults())
+        return {k: bpy.path.basename(n.image.filepath) for k, n in found.items()}
+
+    def test_the_one_with_the_suffix_is_the_colour_map(self):
+        self.assertEqual(self.mixed(factor="Body_DirtMask", a="Body_D"), {"D": "Body_D.png"})
+        self.assertEqual(self.mixed(a="Rust", b="Body_BaseColor"), {"D": "Body_BaseColor.png"})
+
+    def test_a_mask_that_mixes_two_colours_is_not_the_colour_map(self):
+        self.assertEqual(self.mixed(factor="Grunge", b="Paint"), {"D": "Paint.png"})
+
+    def test_a_texture_with_the_suffix_of_another_map_is_the_last_choice(self):
+        self.assertEqual(self.mixed(a="Leaf_Opacity", b="Paint")["D"], "Paint.png")
+        self.assertEqual(self.mixed(a="Leaf_Opacity")["D"], "Leaf_Opacity.png")
+
+    def test_occlusion_from_the_orm_on_top_of_the_colour(self):
+        # the ORM map feeds Base Color as well as Roughness and Metallic
+        self.mixed(b="Paint")
+        nt, shader = self.mat.node_tree, bsdf(self.mat)
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(add_texture(self.mat, self.image("Body_ORM", GREY, "Non-Color")).outputs[0], sep.inputs[0])
+        mix = shader.inputs["Base Color"].links[0].from_node
+        nt.links.new(sep.outputs[0], next(s for s in mix.inputs if s.type == "RGBA"))
+        nt.links.new(sep.outputs[1], shader.inputs["Roughness"])
+        nt.links.new(sep.outputs[2], shader.inputs["Metallic"])
+        self.assertEqual(self.found(), {"D": "Paint.png", "ORM": "Body_ORM.png"})
+
+
 class SeparateRoughness(SceneCase):
     """Roughness as its own texture isn't a map type Pack knows."""
 

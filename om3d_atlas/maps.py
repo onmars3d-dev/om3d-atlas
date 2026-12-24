@@ -91,7 +91,8 @@ def _upstream_images(socket, depth=0, through_separate=False, seen=None):
             continue
         sep = through_separate or node.type in {"SEPARATE_COLOR", "SEPRGB", "SEPARATE_RGB"}
         # a Bump node's height is no normal map; a normal map can sit behind it
-        for inp in [node.inputs["Normal"]] if node.type == "BUMP" else node.inputs:
+        inputs = [node.inputs["Normal"]] if node.type == "BUMP" else node.inputs
+        for inp in sorted(inputs, key=lambda s: s.name in {"Factor", "Fac"}):   # a mask comes last
             if inp.is_linked:
                 yield from _upstream_images(inp, depth + 1, sep, seen)
 
@@ -109,39 +110,44 @@ def discover(material, types):
     nt = material.node_tree
     images = [n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image]
     bsdf = _principled(nt)
+    by_suffix = sorted(((s.lower(), t) for t in types for s in t.suffixes),
+                       key=lambda x: -len(x[0]))
+
+    def named(node):
+        """The map type that the file name of the node's image stands for, or None."""
+        stem = _stem(node.image).lower()
+        return next((t for s, t in by_suffix if stem.endswith(s)), None)
+
     used = set()
     base = None         # the base colour image; found first, whatever the order of the table
     if bsdf:
         for t in sorted(types, key=lambda t: t.socket != "BASE"):
             if t.key in found or t.socket not in SOCKETS:
                 continue
-            for sock_name in SOCKETS[t.socket]:
-                sock = bsdf.inputs.get(sock_name)
-                if not sock or not sock.is_linked:
-                    continue
-                for node, via_sep, output in _upstream_images(sock):
+            feeding = []
+            for sock in (bsdf.inputs.get(n) for n in SOCKETS[t.socket]):
+                for node, via_sep, output in _upstream_images(sock) if sock else ():
                     if t.socket == "ORM" and not via_sep:
                         continue
                     if node.as_pointer() in used:
                         continue
                     if t.socket == "ALPHA" and output == "Alpha" and node.image == base:
                         continue    # the base colour's own alpha in a second node: base_alpha_node
-                    if t.socket == "BASE":
-                        base = node.image
-                    found[t.key] = node
-                    used.add(node.as_pointer())
-                    break
-                if t.key in found:
-                    break
+                    feeding.append(node)
+            if not feeding:
+                continue
+            # of several, the first one named like this map, else the first not named like another
+            node = min(feeding, key=lambda n: (named(n) is not t, named(n) is not None))
+            if t.socket == "BASE":
+                base = node.image
+            found[t.key] = node
+            used.add(node.as_pointer())
     # suffix fallback for anything the node pass missed
-    by_suffix = sorted(((s.lower(), t) for t in types for s in t.suffixes),
-                       key=lambda x: -len(x[0]))
     rest = []
     for node in images:
         if node.as_pointer() in used or any(n.image == node.image for n in found.values()):
             continue
-        stem = _stem(node.image).lower()
-        hit = next((t for s, t in by_suffix if stem.endswith(s)), None)
+        hit = named(node)
         if hit and hit.key not in found:
             found[hit.key] = node
             used.add(node.as_pointer())
