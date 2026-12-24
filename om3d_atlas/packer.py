@@ -760,18 +760,14 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
 
 
 def _loop_material_index(mesh):
-    """Material slot of every loop (vectorised). An index past the last slot counts as the last
-    one, as Blender draws it."""
+    """Material slot of every loop (vectorised)."""
     n = len(mesh.polygons)
-    mi = np.empty(n, np.int32)
     ls = np.empty(n, np.int32)
     lt = np.empty(n, np.int32)
-    mesh.polygons.foreach_get("material_index", mi)
     mesh.polygons.foreach_get("loop_start", ls)
     mesh.polygons.foreach_get("loop_total", lt)
-    np.clip(mi, 0, max(len(mesh.materials) - 1, 0), out=mi)
     order = np.argsort(ls, kind="stable")
-    return np.repeat(mi[order], lt[order]).astype(np.int32)
+    return np.repeat(density.face_slots(mesh)[order], lt[order]).astype(np.int32)
 
 
 def _write_atlas_uv(mesh, slot_xform):

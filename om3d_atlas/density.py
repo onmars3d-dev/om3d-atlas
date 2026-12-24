@@ -7,7 +7,7 @@ object.
 """
 import math
 
-import bmesh
+import numpy as np
 
 from .compose import unit_tile
 
@@ -47,6 +47,42 @@ def mesh_objects(context):
             if o.type == "MESH" and o.data.polygons and (inside is None or o in inside)]
 
 
+def face_slots(mesh):
+    """Material slot of every face. An index past the last slot counts as the last one, as
+    Blender draws it."""
+    slots = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get("material_index", slots)
+    return np.maximum(np.minimum(slots, len(mesh.materials) - 1), 0)
+
+
+def _world_areas(obj):
+    """Area of every face in world space, in scene units."""
+    faces = obj.data.polygons
+    area = np.empty(len(faces), np.float32)
+    normal = np.empty((len(faces), 3), np.float32)
+    faces.foreach_get("area", area)
+    faces.foreach_get("normal", normal.ravel())
+    # A normal as long as the face's area goes to world space with the cross products of the
+    # object's axes, also when it is mirrored, flattened or sheared. Matrix.adjugated() should
+    # give the same, but is wrong in Blender 4.5
+    x, y, z = obj.matrix_world.to_3x3().col
+    return area * np.linalg.norm(normal @ np.array((y.cross(z), z.cross(x), x.cross(y))), axis=1)
+
+
+def _uv_faces(mesh, layer):
+    """(UV area, lowest UV, highest UV) of every face."""
+    first = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get("loop_start", first)
+    uv = np.empty((len(mesh.loops), 2), np.float32)
+    layer.uv.foreach_get("vector", uv.ravel())
+    after = np.arange(1, len(uv) + 1)           # the next corner of the same face
+    after[first[1:] - 1] = first[:-1]
+    after[-1] = first[-1]
+    u, v = uv.T.astype(np.float64)
+    twice = np.add.reduceat(u * v[after] - u[after] * v, first)
+    return np.abs(twice) / 2, np.fmin.reduceat(uv, first), np.fmax.reduceat(uv, first)
+
+
 def gather(context, materials):
     """{material name: [ObjStat]} for every mesh object using one of *materials*."""
     wanted = {m.name for m in materials}
@@ -61,37 +97,17 @@ def gather(context, materials):
         uv = source_uv(obj.data)
         visible = obj.visible_get()
         stats = {i: ObjStat(obj, visible) for i in slots}
-        if uv is None:
-            for st in stats.values():
-                st.no_uv = True
-        bm = bmesh.new()
-        bm.from_mesh(obj.data)
-        bm.transform(obj.matrix_world)
-        uvl = bm.loops.layers.uv.get(uv.name) if uv else None
-        last = len(obj.material_slots) - 1
-        for f in bm.faces:
-            st = stats.get(min(f.material_index, last))     # past the last slot: Blender draws the last
-            if st is None:
-                continue
-            st.world_cm2 += f.calc_area() * to_cm2
-            if uvl is None:
-                continue
-            pts = [l[uvl].uv for l in f.loops]
-            a = 0.0
-            b = st.bbox
-            for k in range(len(pts)):
-                p, q = pts[k], pts[(k + 1) % len(pts)]
-                a += p.x * q.y - q.x * p.y
-                if b is None:
-                    b = st.bbox = [p.x, p.y, p.x, p.y]
-                else:
-                    if p.x < b[0]: b[0] = p.x
-                    if p.y < b[1]: b[1] = p.y
-                    if p.x > b[2]: b[2] = p.x
-                    if p.y > b[3]: b[3] = p.y
-            st.uv_area += abs(a) * 0.5
-        bm.free()
-        for st in stats.values():
+        face_slot = face_slots(obj.data)
+        world = np.bincount(face_slot, _world_areas(obj), len(obj.material_slots))
+        if uv is not None:
+            area, low, high = _uv_faces(obj.data, uv)
+        for i, st in stats.items():
+            st.world_cm2 = float(world[i]) * to_cm2
+            st.no_uv = uv is None
+            mine = face_slot == i
+            if uv is not None and mine.any():
+                st.uv_area = float(area[mine].sum())
+                st.bbox = np.fmin.reduce(low[mine]).tolist() + np.fmax.reduce(high[mine]).tolist()
             t = unit_tile(st.bbox)
             st.uv_out = t is None
             st.tile = t or (0, 0)
