@@ -95,8 +95,9 @@ def _opacity_keys(types):
 
 
 def effective_found(it, found, types):
-    """Drop the opacity map when the item is treated as opaque."""
-    if it.masked:
+    """Drop the opacity map when the item is treated as opaque, or when its transparency comes
+    from the base colour and the opacity map isn't plugged in."""
+    if it.masked and not it.op_in_base:
         return found
     opacity = _opacity_keys(types)
     return {k: v for k, v in found.items() if k not in opacity}
@@ -205,7 +206,9 @@ def _scan(context):
         # opacity: real transparency, or an OP map that is basically solid
         it.op_transparent = -1.0
         it.op_note = ""
-        op_node = next((found[k] for k in opacity if k in found), None)
+        loose = maps.unplugged(m, found)
+        op_key = next((k for k in opacity if k in found), None)
+        op_node = found.get(op_key)
         alpha_node = maps.base_alpha_node(m, found, types)
         it.op_in_base = alpha_node is not None
         if op_node is not None or alpha_node is not None:
@@ -223,16 +226,21 @@ def _scan(context):
                 it.op_note = f"Forced opaque: {what} ignored"
             elif it.op_mode == "MASKED":
                 it.masked = True
+            elif alpha_node is None and op_key in loose:
+                it.masked = False
+                it.op_note = f"{what} ignored: not plugged in"
             else:
                 it.masked = frac >= solid_limit
                 if not it.masked:
                     it.op_note = f"{what[0].upper() + what[1:]} ignored: {100 - frac * 100:.2f}% solid"
+            if op_key in loose and not it.masked:
+                op_node = None              # the material doesn't show it, so there is nothing to lose
         else:
             it.masked = False
         eff = effective_found(it, found, types)
         it.roles = ",".join(t.key for t in types if t.key in eff)
-        loose = maps.unplugged(m, eff)
-        it.loose = ",".join(loose)
+        # an opacity map that isn't plugged in is only here because the artist asked for it
+        it.loose = ",".join(k for k in loose if k in eff and k not in opacity)
         flat = {t.key: maps.flat_value(m, t) for t in types if t.key not in eff or t.key in loose}
         it.flat = json.dumps({k: v for k, v in flat.items() if v})
         it.src_res = res
@@ -555,6 +563,10 @@ def _value_warnings(set_name, members, types):
         by_nodes = [n for n, (_value, source) in have.items() if source == "nodes"]
         if t.key in plugged:
             out += [f"{n}: {label} comes from nodes, its tile gets the Fill colour" for n in by_nodes]
+            for it in members:
+                off = t.socket == "EMISSION" and it.material and maps.emission_strength(it.material) == 0
+                if t.key in it.loose.split(",") and label and not off:
+                    out.append(f"{it.name}: the {t.key} texture isn't plugged in, but it will show after Pack")
             if t.socket == "EMISSION" and len(members) > 1:
                 out += [f"{it.name}: Emission Strength comes from nodes, counted as 1" for it in members
                         if it.material and maps.emission_strength(it.material) is None]
@@ -769,7 +781,6 @@ def _make_material(name, template, found_template, images, types_by_key, plugged
             own.setdefault(key, node)
     y = -900
     for key, img in images.items():
-        opacity = types_by_key[key].socket == "ALPHA"
         node = own.get(key)
         if node is None:
             node = nt.nodes.new("ShaderNodeTexImage")
@@ -778,9 +789,9 @@ def _make_material(name, template, found_template, images, types_by_key, plugged
             node.location = uv_node.location.x + 300, y
             y -= 300
             nt.links.new(uv_node.outputs["UV"], node.inputs["Vector"])
-        elif key not in loose or opacity:       # opacity that isn't plugged in: see below
+        elif key not in loose or types_by_key[key].socket == "ALPHA":       # opacity comes last, see below
             continue
-        if key in plugged or opacity:
+        if key in plugged:
             _wire_missing(nt, node, types_by_key[key])
     for n in nt.nodes:
         if n.type == "NORMAL_MAP":

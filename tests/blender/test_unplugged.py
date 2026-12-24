@@ -98,6 +98,32 @@ class OnTheTemplate(Unplugged):
             self.assertInTheAtlas(body, key, COLOURS[key][0])
 
 
+class Warning(Unplugged):
+    """A texture that wasn't plugged in shows after Pack when the rest of the set has that map plugged in."""
+
+    def said(self):
+        self.one_set()
+        return [w for w in self.warnings() if "plugged in" in w]
+
+    def test_it_names_the_material_and_the_map(self):
+        self.body("D N ORM", loose="E")
+        self.cape("D E", loose="N ORM")
+        self.assertEqual(sorted(self.said()),
+                         [f"{name}: the {key} texture isn't plugged in, but it will show after Pack"
+                          for name, key in (("Body", "E"), ("Cape", "N"), ("Cape", "ORM"))])
+
+    def test_not_when_nothing_changes(self):
+        self.body("D", loose="N")
+        self.assertEqual(self.said(), [])               # the only one in its set
+        self.cape("D", loose="N")
+        self.assertEqual(self.said(), [])               # stays unplugged
+
+    def test_not_for_a_glow_that_is_switched_off(self):
+        self.body("D E")
+        bsdf(self.cape("D", loose="E").material_slots[0].material).inputs["Emission Strength"].default_value = 0
+        self.assertEqual(self.said(), [])
+
+
 class OnAnotherMaterial(Unplugged):
     """The atlas material is a copy of the body, which doesn't have that map."""
 

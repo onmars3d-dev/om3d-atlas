@@ -283,6 +283,59 @@ class IgnoredOpacityMap(TransparencyCase):
         self.assertEqual(self.alpha(cape, CLEAR), 1.0)
 
 
+class UnpluggedOpacityMap(TransparencyCase):
+    """An opacity texture left in the node tree without being plugged in. The material doesn't show it."""
+
+    def body(self, **maps):
+        self.mat = material("Body", D=self.image("Body_D", half_clear(RED)), **maps)
+        add_texture(self.mat, self.image("Body_OP", half_clear((255, 255, 255))[..., 3:], "Non-Color"), "OP")
+        return plane("Body", self.mat)
+
+    def cape(self):
+        opacity = self.image("Cape_OP", half_clear((255, 255, 255))[..., 3:], "Non-Color")
+        return plane("Cape", material("Cape", D=self.image("Cape_D", RED), OP=opacity), x=2)
+
+    def test_the_material_stays_solid(self):
+        body, cape = self.body(N=self.image("Body_N", (128, 128, 255), "Non-Color")), self.cape()
+        self.pack()
+        self.assertFalse(self.item("Body").masked)
+        self.assertEqual(self.item("Body").op_note, "OP map ignored: not plugged in")
+        self.assertNotEqual(self.item("Body").set_name, self.item("Cape").set_name)
+        self.assertEqual(self.alpha(body, CLEAR), 1.0)
+        self.assertTransparent(cape)
+
+    def test_set_to_masked_it_is_packed(self):
+        body, _cape = self.body(), self.cape()
+        self.plan()
+        self.item("Body").op_mode = "MASKED"
+        self.assertTrue(self.item("Body").masked)
+        self.pack()
+        self.assertEqual(self.item("Body").roles, "D,OP")
+        self.assertTransparent(body)
+
+    def test_the_alpha_of_the_colour_texture_counts_instead(self):
+        for mode in ("AUTO", "MASKED"):
+            with self.subTest(opacity=mode):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                self.use_scene()
+                body = self.body()
+                texture(self.mat, "OP").image = self.image("Solid_OP", (255, 255, 255), "Non-Color")
+                self.mat.node_tree.links.new(texture(self.mat, "D").outputs["Alpha"], bsdf(self.mat).inputs["Alpha"])
+                self.plan()
+                self.item("Body").op_mode = mode
+                self.pack()
+                self.assertTrue(self.item("Body").masked)
+                self.assertEqual(self.item("Body").roles, "D")
+                self.assertTransparent(body)
+                self.revert("DELETE")
+
+    def test_an_alpha_from_another_map_is_still_reported(self):
+        self.body(ORM=self.image("Body_ORM", half_clear((255, 200, 0)), "Non-Color"))
+        self.mat.node_tree.links.new(texture(self.mat, "ORM").outputs["Alpha"], bsdf(self.mat).inputs["Alpha"])
+        self.plan()
+        self.assertTrue(any("comes out solid" in w for w in self.warnings()), self.warnings())
+
+
 class RenamedOpacityMap(TransparencyCase):
     """In the preferences the opacity map is called A instead of OP, as some studios do."""
 
@@ -396,13 +449,17 @@ class HairNextToACape(TransparencyCase):
         self.assertEqual(shown(self.hair, texture(atlas, "D"), *CLEAR)[3], 1.0)
 
     def test_both_stay_transparent_when_the_template_has_its_opacity_map_unplugged(self):
-        leaf = material("Leaf", D=self.image("Leaf_D", RED), N=self.image("Leaf_N", (128, 128, 255), "Non-Color"))
+        leaf = material("Leaf", D=self.image("Leaf_D", RED), N=self.image("Leaf_N", (128, 128, 255), "Non-Color"),
+                        ORM=self.image("Leaf_ORM", (255, 200, 0), "Non-Color"))
         add_texture(leaf, texture(self.cape.material_slots[0].material, "OP").image, "OP")
-        plane("Leaf", leaf, x=4)
-        self.pack()
-        self.assertEqual(len({it.set_name for it in self.state.items}), 1)
+        leaf = plane("Leaf", leaf, x=4)
+        self.plan()
+        for it in self.state.items:
+            it.set_name = "Both"
+        self.assertEqual(bpy.ops.om3d.atlas_pack(), {"FINISHED"})
         self.assertTransparent(self.hair)
         self.assertLess(self.alpha(self.cape, SOLID), 0.05)
+        self.assertGreater(self.alpha(leaf, SOLID), 0.95)       # as it was
 
     def test_a_card_forced_opaque_stays_solid(self):
         self.plan()

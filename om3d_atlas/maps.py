@@ -173,10 +173,10 @@ def opacity_channel(material, node):
 def base_alpha_node(material, found, types):
     """The base colour image node when that image's alpha drives the shader's Alpha (hair
     cards, lashes), or None. The link may come from a second node with the same image, which
-    is what Blender's FBX importer builds. A separate opacity map always wins."""
+    is what Blender's FBX importer builds. A separate opacity map wins, if it is plugged in."""
     if not material or not material.node_tree:
         return None
-    if any(t.key in found for t in types if t.socket == "ALPHA"):
+    if {t.key for t in types if t.socket == "ALPHA" and t.key in found} - set(unplugged(material, found)):
         return None
     sock = _alpha_socket(material)
     if sock is None or not sock.is_linked:
