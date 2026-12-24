@@ -83,8 +83,9 @@ _enum_cache = {}
 
 
 def _tile_items(self, context):
-    """Tile dropdown: 'Auto 2K' shows what Auto picked; the rest force a size."""
-    auto = f"Auto {planner.size_label(self.tile)}" if self.tile else "Auto"
+    """Tile dropdown: '2K auto' shows what Auto picked; the rest force a size. The size comes first
+    because the closed dropdown only has room for a few letters."""
+    auto = f"{planner.size_label(self.tile)} auto" if self.tile else "Auto"
     if self.plan_note == "fill":
         auto += " (filled)"
     elif self.plan_note == "budget":
@@ -886,12 +887,12 @@ class OM3D_PT_atlas_4_plan(_AtlasStep, bpy.types.Panel):
             if not name:
                 head.label(text="No set", icon="ERROR")
             elif st and st.size:
-                kind = "masked" if st.masked else "opaque"
+                kind = "  masked" if st.masked else ""
                 if state.preview_on:
                     sw = head.row()
                     sw.ui_units_x = 1
                     sw.prop(st, "color", text="")
-                head.label(text=f"{name}   {planner.size_label(st.size)}   {st.fill * 100:.0f}% used   {kind}",
+                head.label(text=f"{name}  {planner.size_label(st.size)}  {st.fill * 100:.0f}% used{kind}",
                            icon="ERROR" if st.mixed else "TEXTURE")
             else:
                 head.label(text=f"{name}   does not fit {planner.size_label(int(state.max_size))}", icon="CANCEL")
@@ -914,7 +915,9 @@ class OM3D_PT_atlas_4_plan(_AtlasStep, bpy.types.Panel):
                 right.label(text=f"{it.td_tile:.1f}" if it.td_tile >= 0 else "-",
                             icon="ERROR" if low else "BLANK1")
         if order:
-            layout.label(text="Tile dropdown sets the size. Number = px/cm at that size.")
+            col = layout.column(align=True)
+            col.label(text="Dropdown: size of the tile")
+            col.label(text="Number: px/cm at that size")
             _preview_row(layout, state)
 
         if sel is not None and not sel.exclude:

@@ -45,6 +45,7 @@
 - An opacity map that is ignored, because it is almost solid or you set the material to Opaque, is taken out of the atlas material. Before, a Mix Shader went on reading it with the atlas UVs, which put holes in the wrong place, and hair in the same set could come out solid.
 - A comma in a set name no longer leaves the atlas images in the .blend after Revert.
 - Looking at an atlas texture or at the layout in an Image Editor no longer makes Revert leave that file behind as still used. The layout is also taken along when you drew it again with the Layout Image button.
+- The tile dropdowns in step 4 show the size first (`2K auto`). Before, every closed dropdown read `Auto...` and you had to open it to see the size.
 - Preview Colors only switches the 3D views of the workspace you are in. The button next to it says Restore View while you preview and puts back the shading each view had, and so does Revert. Before, every 3D view in the file ended up in Material Preview, and Solid stayed on Object colour.
 - New warning in step 5 for a modifier that changes UVs, such as a Mirror with Flip UV on: it goes on working after Pack and then shows another material's tile. The warning names the objects. Apply the modifier before Pack.
 - Step 4 no longer says a material is below the density target even at full size when you picked a smaller tile yourself, or when Max Sets shrunk it.
