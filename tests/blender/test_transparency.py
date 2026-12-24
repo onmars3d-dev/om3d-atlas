@@ -204,6 +204,57 @@ class TransparentBsdf(TransparencyCase):
         self.assertEqual(self.said(), [])
 
 
+class IgnoredOpacityMap(TransparencyCase):
+    """An opacity map that is almost solid, or forced opaque, isn't packed. The atlas material
+    must not go on reading the old texture, which has nothing to do with the atlas UVs."""
+
+    def cape(self):
+        """The most maps, so the atlas material is a copy of this one."""
+        grey = half_clear((255, 255, 255))
+        grey[:, :32] = 0
+        self.op = self.image("Cape_OP", grey[..., :3], "Non-Color")
+        mat = material("Cape", D=self.image("Cape_D", RED), OP=self.op,
+                       ORM=self.image("Cape_ORM", (255, 200, 0), "Non-Color"))
+        return plane("Cape", mat, x=3)
+
+    def pack_with_cape_opaque(self, cape):
+        self.plan()
+        self.item("Cape").op_mode = "OPAQUE"
+        for it in self.state.items:
+            it.set_name = "Main"
+        self.assertEqual(bpy.ops.om3d.atlas_pack(), {"FINISHED"})
+        mat = cape.material_slots[0].material
+        self.assertEqual([n.name for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image == self.op], [])
+        return mat
+
+    def test_on_the_alpha_input(self):
+        cape = self.cape()
+        self.pack_with_cape_opaque(cape)
+        self.assertEqual(self.alpha(cape, CLEAR), 1.0)
+
+    def test_on_a_mix_shader(self):
+        cape = self.cape()
+        nt = cape.material_slots[0].material.node_tree
+        shader, mix = bsdf(cape.material_slots[0].material), nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(shader.inputs["Alpha"].links[0].from_socket, mix.inputs[0])
+        nt.links.remove(shader.inputs["Alpha"].links[0])
+        nt.links.new(nt.nodes.new("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[1])
+        nt.links.new(shader.outputs[0], mix.inputs[2])
+        nt.links.new(mix.outputs[0], next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL").inputs[0])
+        mat = self.pack_with_cape_opaque(cape)
+        mix = next(n for n in mat.node_tree.nodes if n.type == "MIX_SHADER")
+        self.assertEqual(mix.inputs[0].links[0].from_socket.default_value, 1.0)      # all Principled
+
+    def test_next_to_a_hair_card_that_keeps_its_transparency(self):
+        cape = self.cape()
+        mat = material("Hair", D=self.image("Hair_D", half_clear((200, 180, 60))))
+        mat.node_tree.links.new(texture(mat, "D").outputs["Alpha"], bsdf(mat).inputs["Alpha"])
+        hair = plane("Hair", mat)
+        self.pack_with_cape_opaque(cape)
+        self.assertTransparent(hair)
+        self.assertEqual(self.alpha(cape, CLEAR), 1.0)
+
+
 class RenamedOpacityMap(TransparencyCase):
     """In the preferences the opacity map is called A instead of OP, as some studios do."""
 

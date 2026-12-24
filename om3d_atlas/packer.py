@@ -643,9 +643,25 @@ def _wire_missing(nt, node, mtype, uv_node):
         nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
 
 
+def _ignore_opacity(nt, node, bsdf):
+    """Take out an opacity map that counts as solid. Alpha is set to 1; anything else it fed,
+    such as the factor of a Mix Shader, reads a plain 1 instead."""
+    fed = [l.to_socket for out in node.outputs for l in out.links]
+    if bsdf is not None and bsdf.inputs["Alpha"] in fed:
+        fed.remove(bsdf.inputs["Alpha"])
+        bsdf.inputs["Alpha"].default_value = 1.0
+    if fed:
+        one = nt.nodes.new("ShaderNodeValue")
+        one.label, one.location = node.label, node.location
+        one.outputs[0].default_value = 1.0
+        for sock in fed:
+            nt.links.new(one.outputs[0], sock)
+    nt.nodes.remove(node)
+
+
 def _make_material(name, template, found_template, images, types_by_key, masked=True, alpha_key=None):
     """Copy *template*, swap its images for the atlas ones, drop maps the set
-    doesn't have (an ignored OP), add maps the template lacks.
+    doesn't have (an ignored opacity map), add maps the template lacks.
     alpha_key: the map whose alpha channel carries the set's transparency, if any."""
     old = _own_material(name)
     if old is not None:
@@ -672,7 +688,7 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
             if node is None:
                 continue
             if key not in images:
-                nt.nodes.remove(node)   # e.g. a near-solid OP the set treats as opaque
+                _ignore_opacity(nt, node, maps._principled(nt))
                 continue
             node.image = images[key]
             for l in list(node.inputs["Vector"].links):
@@ -850,7 +866,8 @@ def pack(context, progress=None):
     state.results.clear()
     for sname, members in sorted(sets.items()):
         size = set_size[sname]
-        found = {it.name: effective_found(it, maps.discover(it.material, types)[0], types) for it in members}
+        every = {it.name: maps.discover(it.material, types)[0] for it in members}
+        found = {it.name: effective_found(it, every[it.name], types) for it in members}
         roles = [k for k in order if any(k in f for f in found.values())]
         images = {}
         for key in roles:
@@ -874,7 +891,7 @@ def pack(context, progress=None):
         alpha_key = None
         if any(it.masked and it.op_in_base for it in members):
             alpha_key = next((k for k in roles if types_by_key[k].socket == "BASE"), None)
-        mat = _make_material(mname, template.material, found[template.name], images, types_by_key,
+        mat = _make_material(mname, template.material, every[template.name], images, types_by_key,
                              masked=any(it.masked for it in members), alpha_key=alpha_key)
         record.tag_atlas_material(mat, sname, [it.name for it in members], images.values())
         for it in members:
