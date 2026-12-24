@@ -369,7 +369,8 @@ def problems(context):
                     if will_pack(o, names) and (o.library or o.data.library or o.override_library))
     if linked:
         out.append("Linked from another file (make it local, or leave its materials out): " + _names(linked))
-    # Pack adds one UV map (AtlasUV); Blender allows 8 per mesh
+    # Pack adds one UV map (AtlasUV) and keeps the others, one already called AtlasUV included.
+    # Blender allows 8 per mesh
     full = []
     seen = set()
     for obj in density.mesh_objects(context):
@@ -377,7 +378,7 @@ def problems(context):
         if me in seen:
             continue
         seen.add(me)
-        if (len(me.uv_layers) >= 8 and ATLAS_UV not in me.uv_layers
+        if (len(me.uv_layers) >= 8
                 and any(s.material and s.material.name in names for s in obj.material_slots)):
             full.append(obj.name)
     if full:
