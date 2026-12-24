@@ -122,6 +122,13 @@ def made_by_pack(image):
     return _ATLAS_IMAGE in image or _LAYOUT in image
 
 
+def used_by_data(images):
+    """Those of *images* that a material or anything else in the file uses. An editor that shows
+    an image counts as one of its users in Blender, but not here."""
+    users = bpy.data.user_map(subset=images) if images else {}
+    return [i for i, by in users.items() if any(u.users for u in by)]
+
+
 def is_layout_image(image):
     return image is not None and bool(image.get(_LAYOUT))
 
@@ -277,11 +284,16 @@ def restore(files="MOVE"):
         if _FAKE in m:
             m.use_fake_user = False
             del m[_FAKE]
-    for img in [i for i in bpy.data.images if made_by_pack(i) and not i.users and i.library is None]:
-        bpy.data.images.remove(img)
+    made = [i for i in bpy.data.images if made_by_pack(i) and i.library is None]
     if files == "KEEP":
-        result = ledger.Result()
-    else:
+        unused = [i for i in made if not i.users]
+    else:                   # one that is only open in an editor goes too, or its file has to stay
+        used = used_by_data(made)
+        unused = [i for i in made if i not in used and not i.use_fake_user]
+    for img in unused:
+        bpy.data.images.remove(img)
+    result = ledger.Result()
+    if files != "KEEP":
         result = _ledger().take_away(in_use=_images_in_use(), permanent=files == "DELETE")
     _forget_files()
     return {"objects": len(objs), "meshes": len(meshes), "materials": len(mats), "files": result}

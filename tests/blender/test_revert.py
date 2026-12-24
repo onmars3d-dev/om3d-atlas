@@ -3,7 +3,9 @@
 import os
 
 import bpy
+import numpy as np
 
+from om3d_atlas import layout, record
 from scenes import GREEN, RED, SceneCase, material, plane, texture
 
 
@@ -41,3 +43,51 @@ class AtlasImagesInTheBlend(SceneCase):
         self.pack()
         self.revert()
         self.assertEqual([i for i in bpy.data.images if i.library], [linked])
+
+
+class OpenInAnImageEditor(SceneCase):
+    """Blender counts an image that is open in an editor as used. Revert shouldn't."""
+
+    def setUp(self):
+        super().setUp()
+        self.body = plane("Body", material("Body", D=self.image("Body_D", RED)))
+        self.pack()
+        self.atlas = texture(self.body.material_slots[0].material, "D").image
+        self.editor = next(a.spaces.active for s in bpy.data.screens for a in s.areas if a.type == "IMAGE_EDITOR")
+
+    def show(self, image):
+        self.editor.image = image
+        image.use_extra_user = True         # done by the editor itself when there is a window
+        self.assertGreater(image.users, 0)
+
+    def test_the_atlas_texture_moves_and_the_editor_is_empty(self):
+        self.show(self.atlas)
+        self.revert("MOVE")
+        self.assertEqual(os.listdir(self.out), ["_reverted"])
+        self.assertIsNone(self.editor.image)
+
+    def test_with_keep_it_stays_open(self):
+        self.show(self.atlas)
+        self.revert("KEEP")
+        self.assertEqual(self.editor.image, self.atlas)
+
+    def test_the_layout_image_that_the_button_drew_again(self):
+        for _ in range(2):                  # Pack draws it, and then the button
+            self.show(layout.save(bpy.context, np.ones((8, 8, 4), np.float32)))
+        self.assertEqual(len(record.files()), 2)
+        self.revert("MOVE")
+        self.assertEqual(os.listdir(self.out), ["_reverted"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.out, "_reverted"))),
+                         ["Knight_Layout.png", "T_Knight_Main_D.tga"])
+
+    def test_an_image_with_a_fake_user_stays(self):
+        self.show(self.atlas)
+        self.atlas.use_fake_user = True
+        self.revert("MOVE")
+        self.assertEqual(self.editor.image, self.atlas)
+        self.assertEqual(os.listdir(self.out), ["T_Knight_Main_D.tga"])
+
+    def test_a_layout_drawn_before_pack_is_not_a_packed_file(self):
+        self.revert("DELETE")
+        layout.save(bpy.context, np.ones((8, 8, 4), np.float32))
+        self.assertEqual(record.files(), [])

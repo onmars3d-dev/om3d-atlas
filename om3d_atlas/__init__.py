@@ -425,11 +425,9 @@ class OM3D_OT_atlas_pack(bpy.types.Operator):
             self.report({"ERROR"}, msg)
             return {"CANCELLED"}
         msg = f"{r['sets']} sets, {r['images']} textures, {r['meshes']} meshes"
-        state = context.scene.om3d_atlas
-        state.last_report = msg
+        context.scene.om3d_atlas.last_report = msg
         try:
-            if atlas_layout.render(context) is not None and state.layout_path:
-                record.file_written(context.scene, state.layout_path, state.output_dir.startswith("//"))
+            atlas_layout.render(context)
         except Exception as exc:              # a preview image must never fail the pack
             self.report({"WARNING"}, f"Layout image skipped: {exc}")
         self.report({"INFO"}, msg)

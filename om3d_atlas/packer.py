@@ -369,9 +369,7 @@ def _own_textures():
     for i in bpy.data.images:
         if i.users:
             (made if record.made_by_pack(i) and not i.library else images).append(i)
-    if made:
-        # user_map leaves the editors out
-        images += [i for i, by in bpy.data.user_map(subset=made).items() if any(u.users for u in by)]
+    images += record.used_by_data(made)
     return {os.path.normcase(os.path.abspath(p)) for i in images for p in imaging.file_paths(i)}
 
 

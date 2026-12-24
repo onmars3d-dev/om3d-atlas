@@ -119,11 +119,18 @@ def render(context):
 
     px = np.array(buf.to_list(), dtype=np.float32).reshape(H, W, 4) / 255.0
     px[..., 3] = 1.0
+    return save(context, px)
+
+
+def save(context, px):
+    """Put a drawn layout in an image, and in its file when there is a folder for it. While the
+    scene is packed the file belongs to that Pack, so Revert takes it along."""
+    state = context.scene.om3d_atlas
     name = image_name(state)
     old = bpy.data.images.get(name)
     if record.is_layout_image(old):  # only replace our own layout image
         bpy.data.images.remove(old)
-    img = bpy.data.images.new(name, W, H)
+    img = bpy.data.images.new(name, px.shape[1], px.shape[0])
     img.pixels.foreach_set(px.ravel())
     record.tag_layout_image(img)
     path = image_path(state)
@@ -132,8 +139,11 @@ def render(context):
         img.filepath_raw = path
         img.file_format = "PNG"
         img.save()
-        if state.output_dir.startswith("//"):
+        relative = state.output_dir.startswith("//")
+        if relative:
             img.filepath_raw = bpy.path.relpath(path)
+        if record.packed_objects():
+            record.file_written(context.scene, path, relative)
     state.layout_path = path
     return img
 
