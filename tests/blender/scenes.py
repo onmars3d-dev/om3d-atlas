@@ -145,7 +145,9 @@ class Layout:
     def label(self, text="", **kw):
         self.text.append(text)
 
-    def operator(self, *args, **kw):
+    def operator(self, name, text="", **kw):
+        if text:
+            self.text.append(text)
         return SimpleNamespace()
 
     def __getattr__(self, name):        # box, column, row, prop... : all the same layout

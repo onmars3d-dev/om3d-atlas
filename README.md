@@ -19,7 +19,7 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 1. **Scan.** Collects the materials in the scene and finds their maps.
 2. **Choose.** Eye toggle per material (excluded materials are left untouched), Show Only Packed Objects, opacity info, worst object and Ignore in density.
 3. **Name.** Prefix and Suffix with a live preview: `M_<Prefix>_<Set><Suffix>` and `T_<Prefix>_<Set><Suffix>_<Map>`.
-4. **Plan.** Max size, density target, padding, Fill Empty Space and Max Sets, then Auto Plan. One box per set (size, % used, opaque or masked, rename). Each row has the material, a tile dropdown and px/cm. Move a material to another set or a new one. Preview Colors, Material Preview and Layout Image sit under the sets.
+4. **Plan.** Max size, density target, padding, Fill Empty Space and Max Sets, then Auto Plan. One box per set (size, % used, opaque or masked, rename). Each row has the material, a tile dropdown and px/cm. Move a material to another set or a new one. Preview Colors, Material Preview and Layout Image sit under the sets. Preview Colors shows every object in the colour of its set, and Restore View puts the colours and shading back.
 5. **Pack.** Problems in red (they block the pack), warnings in yellow. Pack asks before overwriting existing textures. Pack or Revert.
 6. **Results.** Snapshot of the sets, tiles with px/cm, textures written, and the layout image.
 

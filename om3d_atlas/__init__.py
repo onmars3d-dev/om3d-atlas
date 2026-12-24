@@ -475,8 +475,8 @@ class OM3D_OT_atlas_layout_image(bpy.types.Operator):
 class OM3D_OT_atlas_preview_colors(bpy.types.Operator):
     bl_idname = "om3d.atlas_preview_colors"
     bl_label = "Preview Colors"
-    bl_description = ("Colour every object by its atlas set (grey = not packed) and switch the viewports "
-                      "to Solid with Object colour. Material Preview puts everything back")
+    bl_description = ("Colour every object by its atlas set (grey = not packed) and switch the 3D views of "
+                      "this workspace to Solid with Object colour. Restore View puts everything back")
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
@@ -488,7 +488,8 @@ class OM3D_OT_atlas_preview_colors(bpy.types.Operator):
 class OM3D_OT_atlas_material_preview(bpy.types.Operator):
     bl_idname = "om3d.atlas_material_preview"
     bl_label = "Material Preview"
-    bl_description = "Restore the objects' own colours and switch the viewports back to Material Preview"
+    bl_description = ("Put back the objects' own colours and the shading your 3D views had before Preview Colors. "
+                      "When there is nothing to put back, switch this workspace to Material Preview")
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
@@ -837,7 +838,10 @@ class OM3D_PT_atlas_3_name(_AtlasStep, bpy.types.Panel):
 def _preview_row(layout, state):
     row = layout.row(align=True)
     row.operator("om3d.atlas_preview_colors", icon="COLOR", depress=state.preview_on)
-    row.operator("om3d.atlas_material_preview", icon="MATERIAL")
+    if packer.preview_screens():
+        row.operator("om3d.atlas_material_preview", text="Restore View", icon="VIEW3D")
+    else:
+        row.operator("om3d.atlas_material_preview", text="Material Preview", icon="MATERIAL")
     layout.operator("om3d.atlas_layout_image", icon="IMAGE_PLANE")
 
 

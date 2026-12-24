@@ -14,6 +14,7 @@ ATLAS_UV_PREV = "AtlasUV_prev"
 UV_NODE = "OM3D Atlas UV"
 P_ISOLATED = "om3d_atlas_isolated"  # scene: JSON list of objects hidden by Show Only Packed
 P_COLOR = "om3d_atlas_color"      # object: original viewport colour before Preview Colors
+P_SHADING = "om3d_atlas_shading"  # screen: JSON {area index: [shading, colour in Solid]} before Preview Colors
 BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # characters a file name can't hold
 
 EXT = {"TARGA": ".tga", "PNG": ".png"}
@@ -1008,15 +1009,56 @@ def _set_of_object(obj, set_by_material):
     return None
 
 
-def _all_view3d():
-    for screen in bpy.data.screens:
-        for area in screen.areas:
-            if area.type == "VIEW_3D":
-                yield area.spaces.active
+MAXIMISED = "-nonnormal"    # Blender moves a maximised area to a screen with this added to the name
+
+
+def _this_screen(context):
+    screen = context.screen
+    return screen and bpy.data.screens.get(screen.name.removesuffix(MAXIMISED), screen)
+
+
+def _views(screen):
+    """{area index: shading} of a screen's 3D views. A maximised one left an empty area behind."""
+    views = {}
+    for i, area in enumerate(screen.areas):
+        if area.type == "EMPTY" and screen.name + MAXIMISED in bpy.data.screens:
+            area = bpy.data.screens[screen.name + MAXIMISED].areas[0]
+        if area.type == "VIEW_3D":
+            views[str(i)] = area.spaces.active.shading
+    return views
+
+
+def preview_screens():
+    """The screens whose 3D views Preview Colors switched and nothing has put back yet."""
+    return [s for s in bpy.data.screens if P_SHADING in s]
+
+
+def _views_to_object_colour(screen):
+    """Noted on the screen, not on the scene: undo leaves the views as they are, so the note
+    has to survive it too."""
+    was = json.loads(screen.get(P_SHADING, "{}"))
+    for key, view in _views(screen).items():
+        if (view.type, view.color_type) != ("SOLID", "OBJECT"):
+            again = key in was and view.color_type == "OBJECT"
+            was[key] = view.type, was[key][1] if again else view.color_type
+            view.type, view.color_type = "SOLID", "OBJECT"
+    screen[P_SHADING] = json.dumps(was)
+
+
+def _views_restore(screen):
+    """A view that was set to something else since Preview Colors keeps that."""
+    views = _views(screen)
+    for key, (kind, colour) in json.loads(screen[P_SHADING]).items():
+        view = views.get(key)
+        if view is not None and view.color_type == "OBJECT":
+            if view.type == "SOLID":
+                view.type = kind
+            view.color_type = colour
+    del screen[P_SHADING]
 
 
 def preview_colors(context):
-    """Colour every object by its atlas set and show Solid / Object colour."""
+    """Colour every object by its atlas set and show Solid / Object colour in this workspace."""
     state = context.scene.om3d_atlas
     set_by_material = {it.name: it.set_name.strip() for it in state.items
                        if not it.exclude and it.set_name.strip()}
@@ -1032,9 +1074,8 @@ def preview_colors(context):
         rgb = colour.get(sname, OTHER) if sname else OTHER
         obj.color = (rgb[0], rgb[1], rgb[2], 1.0)
         count += 1 if sname else 0
-    for space in _all_view3d():
-        space.shading.type = "SOLID"
-        space.shading.color_type = "OBJECT"
+    if _this_screen(context):
+        _views_to_object_colour(_this_screen(context))
     for st in state.sets:
         rgb = colour.get(st.name, OTHER)
         st.color = (rgb[0], rgb[1], rgb[2])
@@ -1043,13 +1084,17 @@ def preview_colors(context):
 
 
 def preview_restore(context, shading=True):
-    """Put object colours back; optionally switch viewports to Material Preview."""
+    """Put the objects' own colours and the 3D views back. shading: when no view has to go
+    back, show Material Preview in this workspace."""
     for obj in bpy.data.objects:
         if P_COLOR in obj:
             obj.color = tuple(obj[P_COLOR])
             del obj[P_COLOR]
-    if shading:
-        for space in _all_view3d():
-            space.shading.type = "MATERIAL"
+    changed = preview_screens()
+    for screen in changed:
+        _views_restore(screen)
+    if shading and not changed and _this_screen(context):
+        for view in _views(_this_screen(context)).values():
+            view.type = "MATERIAL"
     for state in _states():
         state.preview_on = False
