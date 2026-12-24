@@ -240,5 +240,22 @@ def mapped(found):
     return out
 
 
+def uv_names(found):
+    """Names of the UV maps the packed textures ask for in a UV Map node. A texture without
+    one reads the UV map that is on for render."""
+    out = set()
+    for node in (n for f in found.values() for n in same_image(f)):
+        links = node.inputs["Vector"].links
+        while links:
+            n = links[0].from_node
+            if n.type == "UVMAP" and n.uv_map:
+                out.add(n.uv_map)
+            if n.type == "MAPPING":
+                links = n.inputs["Vector"].links
+            else:
+                links = n.inputs[0].links if n.type == "REROUTE" else ()
+    return out
+
+
 def source_resolution(found):
     return max((max(n.image.size) for n in found.values() if n.image), default=0)

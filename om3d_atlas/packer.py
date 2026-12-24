@@ -122,6 +122,20 @@ def scan(context):
     return n
 
 
+def _uv_name_note(stats, wanted):
+    """What to tell the artist when a material's textures read another UV map than the one
+    Pack moves (the one on for render), or "". wanted: maps.uv_names()."""
+    for s in stats:
+        layers = s.obj.data.uv_layers
+        names = sorted(n for n in wanted if n in layers)
+        if len(names) > 1:
+            return f"reads UV maps {', '.join(names)} on {s.obj.name}, Pack can only move one"
+        if names and names[0] != density.source_uv(s.obj.data).name:
+            return (f"reads UV map '{names[0]}' but '{density.source_uv(s.obj.data).name}' is on for render "
+                    f"on {s.obj.name}: click the camera icon on {names[0]}")
+    return ""
+
+
 def _scan(context):
     state = context.scene.om3d_atlas
     keep = {it.name: (it.set_name, it.exclude, it.override, it.op_mode, it.plan_tile, it.plan_kind) for it in state.items}
@@ -203,6 +217,9 @@ def _scan(context):
             notes.append("UVs span more than one 0-1 tile: " + _names(out))
         if udim_err:
             notes.append(udim_err)
+        other_uv = _uv_name_note(st, maps.uv_names(eff))
+        if other_uv:
+            notes.append(other_uv)
         # a texture whose file is missing loads as 0 x 0 pixels and can't be packed
         no_data = sorted({n.image.name for n in found.values()
                           if n.image.source != "TILED" and 0 in tuple(n.image.size)})
@@ -225,7 +242,7 @@ def _scan(context):
         if deep:
             warn.append("16-bit or float texture, the atlas is written 8-bit: " + _names(deep))
         it.warn = " | ".join(warn)
-        it.uv_error = bool(out or no_uv or udim_err or no_data)
+        it.uv_error = bool(out or no_uv or udim_err or other_uv or no_data)
         it.udim = bool(udim)
         if not found:
             it.exclude = True

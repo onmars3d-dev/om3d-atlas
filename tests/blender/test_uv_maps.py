@@ -3,7 +3,7 @@
 import bpy
 import numpy as np
 
-from scenes import RED, SceneCase, material, plane
+from scenes import BLUE, RED, SceneCase, flat, material, plane, shown, texture
 
 
 def uv_maps(mesh):
@@ -59,3 +59,57 @@ class ExistingAtlasUV(SceneCase):
         self.revert()
         self.assertEqual(uv_maps(me), before)
         self.assertEqual(list(uv_maps(me)), list(before))
+
+
+class NamedUvMap(SceneCase):
+    """The textures read UV map "Bake" through a UV Map node, but "Lightmap" is the one
+    switched on for render."""
+
+    def setUp(self):
+        super().setUp()
+        halves = flat(RED)
+        halves[:, 32:] = BLUE
+        self.mat = material("Body", D=self.image("Body_D", halves))
+        self.body = plane("Body", self.mat, uv_map="Lightmap")
+        add_uv_map(self.body.data, "Bake", 1.0)
+        for layer, shift in (("Lightmap", 0.1), ("Bake", 0.6)):     # red half, blue half
+            for loop in self.body.data.uv_layers[layer].data:
+                loop.uv = (loop.uv[0] * 0.3 + shift, loop.uv[1] * 0.3)
+
+    def read_with(self, name, through=None):
+        """Wire a UV Map node to the colour texture, optionally through another node."""
+        nt = self.mat.node_tree
+        out = nt.nodes.new("ShaderNodeUVMap")
+        out.uv_map = name
+        out = out.outputs[0]
+        if through:
+            node = nt.nodes.new(through)
+            nt.links.new(out, node.inputs["Vector"] if "Vector" in node.inputs else node.inputs[0])
+            out = node.outputs[0]
+        nt.links.new(out, texture(self.mat, "D").inputs["Vector"])
+
+    def check_blocked(self):
+        self.plan()
+        said = " ".join(self.problems())
+        for word in ("Body", "'Bake'", "'Lightmap'", "camera icon"):
+            self.assertIn(word, said)
+
+    def test_reading_another_uv_map_blocks_pack(self):
+        self.read_with("Bake")
+        self.check_blocked()
+
+    def test_it_is_seen_through_a_mapping_node_or_a_reroute(self):
+        for through in ("ShaderNodeMapping", "NodeReroute"):
+            with self.subTest(through=through):
+                self.read_with("Bake", through)
+                self.check_blocked()
+
+    def test_with_that_map_on_for_render_it_packs_with_the_right_colour(self):
+        self.read_with("Bake")
+        self.body.data.uv_layers["Bake"].active_render = True
+        self.pack()
+        self.assertColour(shown(self.body, texture(self.body.material_slots[0].material, "D")), BLUE)
+
+    def test_a_name_the_mesh_does_not_have_does_not_block(self):
+        self.read_with("Gone")
+        self.pack()
