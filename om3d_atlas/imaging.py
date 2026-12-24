@@ -74,6 +74,18 @@ def load_source(image, tile=(0, 0), as_srgb=False):
         bpy.data.images.remove(tmp)
 
 
+def folder_problem(output_dir):
+    """Why nothing can be written to this output folder, or "" when it is fine."""
+    if not output_dir.strip():
+        return "Set an output folder"
+    if output_dir.startswith("//"):
+        return "" if bpy.data.filepath else "Save the .blend first (output path is relative)"
+    # without a drive Windows would put the files on whichever drive is the current one
+    if os.path.isabs(output_dir) and (os.name != "nt" or os.path.splitdrive(output_dir)[0]):
+        return ""
+    return "Output has to start with // (the folder of the .blend) or be a full path"
+
+
 def save(name, arr, path, colorspace, file_format, alpha=False, relative=False):
     """Write *arr* to *path* and return a FILE image pointing at it, relative to the .blend
     if asked.

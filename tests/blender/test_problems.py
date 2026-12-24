@@ -6,7 +6,7 @@ from unittest import mock
 
 import bpy
 
-from om3d_atlas import imaging, packer, record
+from om3d_atlas import imaging, layout, packer, record
 from scenes import GREEN, RED, SceneCase, flat, material, plane, write_png
 
 
@@ -70,6 +70,43 @@ class MaterialNameTaken(ProblemCase):
         atlas = body.material_slots[0].material
         self.assertEqual((atlas.name, atlas.library), ("M_Knight_Main", None))
         self.assertIsNotNone(linked.library)
+
+
+class OutputFolder(ProblemCase):
+    """These tests only ask, they never pack: a bad path would be written somewhere else."""
+
+    def setUp(self):
+        super().setUp()
+        plane("Body", material("Body", D=self.image("Body_D", RED)))
+        self.plan()
+
+    def check(self, paths, *words):
+        for path in paths:
+            with self.subTest(path=path):
+                self.state.output_dir = path
+                if words:
+                    self.problem(*words)
+                    self.assertEqual(layout.image_path(self.state), "")
+                else:
+                    self.assertEqual(self.problems(), [])
+                    self.assertTrue(layout.image_path(self.state))
+
+    def test_a_path_that_starts_nowhere_blocks(self):
+        paths = ["Textures/Atlas", "Atlas", " //Textures"]
+        if os.name == "nt":
+            paths += ["/Textures/Atlas", "\\Textures", "C:Textures"]
+        self.check(paths, "Output", "full path")
+
+    def test_no_folder_blocks(self):
+        self.check(["", "  "], "Set an output folder")
+
+    def test_a_full_path_is_fine(self):
+        self.check([self.out] + (["\\\\server\\share\\Atlas"] if os.name == "nt" else []))
+
+    def test_a_path_next_to_the_blend_needs_a_saved_file(self):
+        self.check(["//Textures/Atlas"], "Save the .blend first")
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(self.dir, "knight.blend"))
+        self.check(["//Textures/Atlas", "//..\\Textures", "//"])
 
 
 class PackThatCannotFinish(ProblemCase):

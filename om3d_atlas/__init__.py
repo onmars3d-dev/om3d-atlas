@@ -12,7 +12,7 @@ import os
 
 import bpy
 
-from . import density, layout as atlas_layout, ledger, maps, packer, planner, record
+from . import density, imaging, layout as atlas_layout, ledger, maps, packer, planner, record
 
 
 def _read_version():
@@ -467,8 +467,9 @@ class OM3D_OT_atlas_layout_image(bpy.types.Operator):
             self.report({"WARNING"}, "Nothing planned yet: run Auto Plan first")
             return {"CANCELLED"}
         atlas_layout.show(context, img)
-        path = context.scene.om3d_atlas.layout_path
-        self.report({"INFO"}, f"Saved {path}" if path else "Layout shown (save the .blend to write the PNG)")
+        state = context.scene.om3d_atlas
+        self.report({"INFO"}, f"Saved {state.layout_path}" if state.layout_path else
+                    f"Layout shown but not saved. {imaging.folder_problem(state.output_dir)}")
         return {"FINISHED"}
 
 

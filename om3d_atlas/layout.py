@@ -9,7 +9,7 @@ import os
 import bpy
 import numpy as np
 
-from . import record
+from . import imaging, record
 
 PANEL = 640     # px for a max-size sheet
 GAP = 30
@@ -46,8 +46,8 @@ def image_name(state):
 
 
 def image_path(state):
-    """Where render() saves the picture, or "" while the .blend has no folder yet."""
-    if not bpy.data.filepath and state.output_dir.startswith("//"):
+    """Where render() saves the picture, or "" while there is no folder for it."""
+    if imaging.folder_problem(state.output_dir):
         return ""
     return os.path.join(bpy.path.abspath(state.output_dir), image_name(state) + ".png")
 
@@ -127,7 +127,7 @@ def render(context):
     img.pixels.foreach_set(px.ravel())
     record.tag_layout_image(img)
     path = image_path(state)
-    if path:                       # unsaved .blend: keep the image in memory only
+    if path:                       # no folder yet: keep the image in memory only
         os.makedirs(os.path.dirname(path), exist_ok=True)
         img.filepath_raw = path
         img.file_format = "PNG"

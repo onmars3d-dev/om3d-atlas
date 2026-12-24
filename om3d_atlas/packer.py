@@ -376,10 +376,9 @@ def problems(context):
     """Blocking problems for Pack, as a list of strings."""
     state = context.scene.om3d_atlas
     out = []
-    if not state.output_dir.strip():
-        out.append("Set an output folder")
-    elif not bpy.data.filepath and state.output_dir.startswith("//"):
-        out.append("Save the .blend first (output path is relative)")
+    no_folder = imaging.folder_problem(state.output_dir)
+    if no_folder:
+        out.append(no_folder)
     for label, text in (("Prefix", state.prefix), ("Suffix", state.suffix)):
         if BAD_NAME.search(text):
             out.append(f"{label} has a character a file name can't use")
