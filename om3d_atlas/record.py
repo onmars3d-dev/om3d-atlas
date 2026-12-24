@@ -126,13 +126,28 @@ def is_layout_image(image):
 # Files Pack wrote
 # --------------------------------------------------------------------------
 
+def _from_blend(path):
+    """*path* as seen from the .blend, so the list follows a project that is copied or moved.
+    In a copied project the full path would still point at the original's files."""
+    if not bpy.data.filepath:
+        return path
+    try:
+        return bpy.path.relpath(path)
+    except ValueError:                  # on another drive
+        return path
+
+
+def _full_path(path):
+    return os.path.normpath(bpy.path.abspath(path))
+
+
 def _ledger(scene):
-    return ledger.Ledger.from_text(scene.get(_FILES))
+    return ledger.Ledger.from_text(scene.get(_FILES), _full_path)
 
 
 def _store(scene, led):
     if led.files():
-        scene[_FILES] = led.to_text()
+        scene[_FILES] = led.to_text(_from_blend)
     elif _FILES in scene:
         del scene[_FILES]
 

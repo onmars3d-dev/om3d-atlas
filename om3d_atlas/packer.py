@@ -659,7 +659,8 @@ def pack(context, progress=None):
                                              keep_alpha=any(it.masked for it in members))
             name = texture_name(context, state, sname, key)
             path = os.path.join(out_dir, name + ext)
-            images[key] = imaging.save(name, atlas, path, mt.colorspace, state.file_format, has_alpha)
+            images[key] = imaging.save(name, atlas, path, mt.colorspace, state.file_format, has_alpha,
+                                       relative=state.output_dir.startswith("//"))
             written.append(path)
             record.file_written(context.scene, path)
             del atlas

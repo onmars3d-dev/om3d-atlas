@@ -74,8 +74,9 @@ def load_source(image, tile=(0, 0), as_srgb=False):
         bpy.data.images.remove(tmp)
 
 
-def save(name, arr, path, colorspace, file_format, alpha=False):
-    """Write *arr* to *path* and return a FILE image pointing at it.
+def save(name, arr, path, colorspace, file_format, alpha=False, relative=False):
+    """Write *arr* to *path* and return a FILE image pointing at it, relative to the .blend
+    if asked.
 
     alpha=False forces A to 1 and writes RGB. alpha=True keeps straight alpha
     (some diffuse maps carry opacity in A).
@@ -104,6 +105,6 @@ def save(name, arr, path, colorspace, file_format, alpha=False):
     img.file_format = file_format
     img.save()
     img.source = "FILE"
-    img.filepath = path
+    img.filepath = bpy.path.relpath(path) if relative else path
     img.reload()
     return img

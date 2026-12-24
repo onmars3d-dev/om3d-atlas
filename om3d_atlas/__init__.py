@@ -534,6 +534,7 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
         if self.file_action == "DELETE":
             box.alert = True
             box.label(text=f"{len(files)} files will be deleted for good. Undo can't restore them", icon="ERROR")
+            box.label(text=f"In {os.path.dirname(files[0])}", icon="FILE_FOLDER")
         elif self.file_action == "MOVE":
             folder = os.path.join(os.path.dirname(files[0]), ledger.REVERTED_DIR)
             box.label(text=f"{len(files)} files move to {folder}", icon="FILE_FOLDER")

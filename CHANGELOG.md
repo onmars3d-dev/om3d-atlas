@@ -14,6 +14,8 @@
 - Pack asks before it replaces an existing `<Prefix>_Layout.png`, and so does the Layout Image button when the file isn't one it made. Before, your own file of that name was replaced without a word, and Revert could then delete it.
 - Pack stops when it would write over a texture the scene uses, and names the file. This happens when a source texture already sits in the output folder under an atlas name. Before, the normal overwrite question let you destroy the source.
 - The Pack button scans before it asks, so the overwrite question also counts maps you added since the last scan. Before, those files were replaced without being mentioned.
+- The atlas textures follow the project when you move, rename or copy its folder, as long as Output starts with `//`. Before, the atlas material kept looking in the old place and the textures were missing. Pack a scene again to give it the new paths.
+- Revert in a copied project moves or deletes the copy's own atlas files. Before, it took the original project's. The Delete choice now shows the folder too.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).

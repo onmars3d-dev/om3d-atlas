@@ -132,6 +132,8 @@ def render(context):
         img.filepath_raw = path
         img.file_format = "PNG"
         img.save()
+        if state.output_dir.startswith("//"):
+            img.filepath_raw = bpy.path.relpath(path)
     state.layout_path = path
     return img
 

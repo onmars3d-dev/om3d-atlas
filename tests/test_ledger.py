@@ -68,6 +68,15 @@ class Recording(LedgerCase):
         self.assertEqual(result.taken, 1)
         self.assertTrue(os.path.isfile(self.reverted("T_Main_D.tga")))
 
+    def test_paths_can_be_stored_in_another_form(self):
+        led = ledger.Ledger()
+        path = self.file("T_Main_D.tga")
+        led.record(path)
+        text = led.to_text(os.path.basename)
+        self.assertNotIn(os.path.basename(self.dir), text)
+        again = ledger.Ledger.from_text(text, lambda p: os.path.join(self.dir, p))
+        self.assertEqual(again.take_away().taken, 1)
+
 
 class TakingAway(LedgerCase):
     def test_an_unchanged_file_moves_to_the_reverted_folder(self):

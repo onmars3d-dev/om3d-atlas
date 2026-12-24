@@ -43,9 +43,10 @@ class Ledger:
         self._records = []                      # [{"p": path, "size": int, "mtime": int}]
 
     @classmethod
-    def from_text(cls, text):
+    def from_text(cls, text, path_from=str):
         """A ledger from to_text() output. Anything that isn't a complete record is dropped,
-        so damaged or hand-written text can never get a file removed."""
+        so damaged or hand-written text can never get a file removed.
+        path_from: turns a stored path back into a full one, the reverse of path_to."""
         led = cls()
         try:
             raw = json.loads(text)
@@ -54,11 +55,11 @@ class Ledger:
         for r in raw if isinstance(raw, list) else []:
             if (isinstance(r, dict) and isinstance(r.get("p"), str)
                     and isinstance(r.get("size"), int) and isinstance(r.get("mtime"), int)):
-                led._records.append({"p": r["p"], "size": r["size"], "mtime": r["mtime"]})
+                led._records.append({"p": path_from(r["p"]), "size": r["size"], "mtime": r["mtime"]})
         return led
 
-    def to_text(self):
-        return json.dumps(self._records)
+    def to_text(self, path_to=str):
+        return json.dumps([dict(r, p=path_to(r["p"])) for r in self._records])
 
     def record(self, path):
         """Remember a file that was just written, with its size and modified time."""
