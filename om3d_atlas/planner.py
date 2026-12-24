@@ -8,7 +8,7 @@ both simple and optimal.
 """
 
 FLAG_OK = ""
-FLAG_LOW = "LOW"          # under target even at the largest allowed tile
+FLAG_LOW = "LOW"          # under target at the tile it got
 FLAG_CLAMP = "CLAMP"      # override larger than the source, clamped
 FLAG_NOFIT = "NOFIT"      # set does not fit in the max atlas size
 

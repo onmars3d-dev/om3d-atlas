@@ -928,7 +928,9 @@ class OM3D_PT_atlas_4_plan(_AtlasStep, bpy.types.Panel):
             if sel.flag == planner.FLAG_CLAMP:
                 c.label(text="Tile clamped to source size", icon="INFO")
             if sel.flag == planner.FLAG_LOW:
-                c.label(text="Below target even at full size", icon="ERROR")
+                largest = planner.tile_options(sel, packer.settings(state))[-1]
+                c.label(text="Below target even at the largest tile" if sel.tile >= largest
+                        else "Below target at this tile size", icon="ERROR")
 
 
 class OM3D_PT_atlas_5_pack(_AtlasStep, bpy.types.Panel):
