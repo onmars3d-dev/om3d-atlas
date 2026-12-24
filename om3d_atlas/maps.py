@@ -86,7 +86,8 @@ def _upstream_images(socket, depth=0, through_separate=False, seen=None):
                 yield node, through_separate, link.from_socket.name
             continue
         sep = through_separate or node.type in {"SEPARATE_COLOR", "SEPRGB", "SEPARATE_RGB"}
-        for inp in node.inputs:
+        # a Bump node's height is no normal map; a normal map can sit behind it
+        for inp in [node.inputs["Normal"]] if node.type == "BUMP" else node.inputs:
             if inp.is_linked:
                 yield from _upstream_images(inp, depth + 1, sep, seen)
 
