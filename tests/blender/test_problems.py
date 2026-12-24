@@ -98,6 +98,31 @@ class TwoMaterialsWithOneName(ProblemCase):
         self.problem("Two materials are called Steel", "make one local")
 
 
+class LinkedMesh(ProblemCase):
+    """What Pack changes in linked data is gone when the file closes."""
+
+    def setUp(self):
+        super().setUp()
+        self.mesh, = self.link("meshes", plane("Body", material("Body", D=self.image("Body_D", RED))).data)
+
+    def check_blocked(self, mesh):
+        body = bpy.data.objects.new("Knight", mesh)
+        bpy.context.scene.collection.objects.link(body)
+        self.plan()
+        self.problem("Linked from another file", "Knight")
+        self.check_nothing_written()
+
+    def test_a_local_object_on_a_linked_mesh(self):
+        self.check_blocked(self.mesh)
+
+    def test_a_local_object_on_a_library_override_of_the_mesh(self):
+        override = self.mesh.override_create()
+        if override is None:
+            self.skipTest("this Blender makes no library overrides of a mesh")
+        self.assertIsNone(override.library)
+        self.check_blocked(override)
+
+
 class SetNamesThatDifferOnlyByCase(ProblemCase):
     """On Windows T_Knight_Body_D and T_Knight_body_D are one file."""
 

@@ -3,7 +3,7 @@
 ## Unreleased
 - Transparency stored in the Base Color texture's alpha (hair cards, lashes) is kept. When that texture's Alpha drives the shader's Alpha, step 2 measures it like an opacity map, the material goes into a masked set, and the atlas texture keeps its alpha. Before, the alpha was dropped and the atlas came out solid.
 - 16-bit and float colour textures keep their brightness. Blender holds them as linear values, and they were written into the 8-bit atlas without converting, so those tiles came out too dark. A warning in step 5 says when a 16-bit source is being written 8-bit.
-- Pack refuses linked and library-override objects, with a message naming them. Changes to linked data are lost when the file closes, which left the scene marked as packed with its UVs gone.
+- Pack refuses linked and library-override objects and meshes, with a message naming the objects. Changes to linked data are lost when the file closes, which left the scene marked as packed with its UVs gone.
 - New warnings in step 5 (they don't block Pack): a texture that isn't a known map type and won't be packed, such as a separate Roughness or Metallic map, and a Mapping node that Pack drops. When an unpacked texture means the set will look wrong, a second line says so and names the texture all its objects will get, or the one that is lost.
 - Pack stores its notes in a new format. A scene packed with 0.4.5 or older can still be reverted.
 - Revert puts the original materials back even if you renamed them while the scene was packed. Before, a renamed material left its objects on the atlas material.
