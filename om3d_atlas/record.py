@@ -367,12 +367,31 @@ def _restore_unused(mesh):
     _restore_uv(mesh)
 
 
-def release_deleted():
-    """Blender keeps the mesh of a deleted object until the file is closed. Put those back, or
+def _forget_materials():
+    """Nothing is packed any more. The originals lose the fake user Pack gave them. An atlas
+    material that is still used is the artist's own now: they put it on another object, or
+    appended it."""
+    for m in bpy.data.materials:
+        if m.library is not None:
+            continue
+        if _FAKE in m:
+            m.use_fake_user = False
+            del m[_FAKE]
+        if _SET in m and m.users:
+            for key in (_SET, _MEMBERS):
+                if key in m:
+                    del m[key]
+
+
+def release():
+    """Let go of what no packed object needs any more. Every scan starts with this.
+    Blender keeps the mesh of a deleted object until the file is closed. Those are put back, or
     they keep the atlas material and its textures in use."""
     for me in bpy.data.meshes:
         if _SRC_UV in me and not me.users:
             _restore_unused(me)
+    if not packed_objects():
+        _forget_materials()
 
 
 def restore(files="MOVE"):
@@ -401,10 +420,7 @@ def restore(files="MOVE"):
     mats = [m for m in made if m not in used and not m.use_fake_user]
     for m in mats:
         bpy.data.materials.remove(m)
-    for m in bpy.data.materials:
-        if _FAKE in m:
-            m.use_fake_user = False
-            del m[_FAKE]
+    _forget_materials()
     made = [i for i in bpy.data.images if made_by_pack(i) and i.library is None]
     if files == "KEEP":
         unused = [i for i in made if not i.users]

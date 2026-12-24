@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 
 from om3d_atlas import layout, record
-from scenes import GREEN, RED, SceneCase, material, plane, texture
+from scenes import GREEN, RED, SceneCase, material, plane, shown, texture
 
 
 class AtlasImagesInTheBlend(SceneCase):
@@ -149,3 +149,61 @@ class DeletedWhilePacked(SceneCase):
         plane("Hat", material("Hat", D=self.image("Hat_D", GREEN)))
         self.pack()
         self.assertEqual(sorted(os.listdir(self.out)), ["T_Knight_Main_D.tga"])
+
+
+class AtlasMaterialThatStays(SceneCase):
+    """An atlas material is Pack's own while something is packed. One that is still in use after
+    that is the artist's: they put it on another object, copied it or appended it."""
+
+    def setUp(self):
+        super().setUp()
+        self.skin = material("Body", D=self.image("Body_D", RED))
+        self.body = plane("Body", self.skin)
+        self.pack()
+        self.atlas = self.body.material_slots[0].material
+        self.shield = plane("Shield", self.atlas, x=2)
+
+    def listed(self):
+        bpy.ops.om3d.atlas_scan()
+        return [it.name for it in self.state.items]
+
+    def test_while_something_is_packed_scan_skips_it(self):
+        self.assertEqual(self.listed(), [])
+
+    def test_after_revert_scan_lists_it(self):
+        plane("Boots", self.atlas.copy(), x=4)
+        self.revert()
+        self.assertEqual(self.listed(), ["Body", "M_Knight_Main", "M_Knight_Main.001"])
+
+    def test_it_can_be_packed_and_reverted_like_any_other(self):
+        self.revert()
+        self.state.prefix = "Hero"
+        self.pack()
+        new = self.shield.material_slots[0].material
+        self.assertEqual(new.name, "M_Hero_Main")
+        self.assertColour(shown(self.shield, texture(new, "D")), RED)
+        self.revert()
+        self.assertEqual(self.shield.material_slots[0].material, self.atlas)
+
+    def test_it_no_longer_holds_on_to_the_materials_it_replaced(self):
+        self.revert()
+        self.assertNotIn(self.atlas, bpy.data.user_map(subset=[self.skin])[self.skin])
+
+    def test_after_deleting_every_packed_object(self):
+        """There is no Revert button then."""
+        self.assertTrue(self.skin.use_fake_user)
+        bpy.data.objects.remove(self.body)
+        self.assertEqual(self.listed(), ["M_Knight_Main"])
+        self.assertFalse(self.skin.use_fake_user)
+
+    def test_one_from_another_file(self):
+        path = os.path.join(self.dir, "materials.blend")
+        bpy.data.libraries.write(path, {self.atlas})
+        for link in (False, True):
+            with self.subTest(link=link):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                self.use_scene()
+                with bpy.data.libraries.load(path, link=link) as (_there, here):
+                    here.materials = ["M_Knight_Main"]
+                plane("Wall", here.materials[0])
+                self.assertEqual(self.listed(), ["M_Knight_Main"])

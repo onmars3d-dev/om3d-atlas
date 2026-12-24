@@ -110,10 +110,11 @@ def effective_found(it, found, types):
 
 def used_materials(context):
     seen = {}
+    packed = record.packed_objects()
     for obj in density.mesh_objects(context):
         for s in obj.material_slots:
             m = s.material
-            if m and not record.is_atlas_material(m) and m.name not in seen:
+            if m and not (packed and record.is_atlas_material(m)) and m.name not in seen:
                 seen[m.name] = m
     return [seen[k] for k in sorted(seen)]
 
@@ -128,7 +129,7 @@ def scan(context, reread=True):
     global SUPPRESS
     if reread:
         _op_cache.clear()
-    record.release_deleted()
+    record.release()
     SUPPRESS += 1
     try:
         n = _scan(context)
