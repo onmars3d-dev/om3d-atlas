@@ -4,7 +4,7 @@ import bmesh
 import bpy
 import numpy as np
 
-from scenes import BLUE, RED, SceneCase, add_texture, bsdf, flat, material, plane, shown, texture
+from scenes import BLUE, RED, SceneCase, add_texture, bsdf, flat, material, pixel, plane, shown, texture
 
 
 def uv_maps(mesh):
@@ -229,3 +229,69 @@ class NamedUvMap(SceneCase):
     def test_a_name_the_mesh_does_not_have_does_not_block(self):
         self.read_with("Gone")
         self.pack()
+
+
+class ModifiersThatMoveUvs(SceneCase):
+    """A modifier gets the UVs that Pack moved into a tile, so one that flips or shifts them can
+    end up in the tile next to it. The warning has to match what really happens."""
+
+    def drawn(self, obj):
+        """The colour in the middle of every face, modifiers included."""
+        shape = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        me = shape.to_mesh()
+        uv = next(l for l in me.uv_layers if l.active_render).uv
+        image = texture(obj.material_slots[0].material, "D").image
+        colours = [pixel(image, *(np.mean([uv[i].vector[:] for i in p.loop_indices], axis=0) % 1))
+                   for p in me.polygons]
+        shape.to_mesh_clear()
+        return np.array(colours)
+
+    def check(self, kind, warned, neighbour=True, **settings):
+        with self.subTest(kind=kind, neighbour=neighbour, **settings):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            self.use_scene()
+            ramp = np.zeros((64, 64, 3), np.uint8)      # another colour at every spot
+            ramp[..., 0], ramp[..., 1] = np.arange(64) * 4, np.arange(64)[:, None] * 4
+            body = plane("Body", material("Body", D=self.image("Body_D", ramp)))
+            for loop in body.data.uv_layers[0].data:
+                loop.uv = loop.uv[0] * 0.3 + 0.1, loop.uv[1] * 0.3 + 0.1
+            if neighbour:
+                plane("Belt", material("Belt", D=self.image("Belt_D", BLUE)), x=5)
+            m = body.modifiers.new(kind, kind)
+            if kind == "UV_PROJECT":
+                m.projectors[0].object = bpy.data.objects.new("Projector", None)
+            for name, value in settings.items():
+                setattr(m, name, value)
+            self.plan()
+            said = [w for w in self.warnings() if "changes UVs" in w and "Body" in w]
+            before = self.drawn(body)
+            self.pack()
+            changed = np.abs(self.drawn(body) - before).max() > 0.1
+            self.assertEqual((bool(said), bool(changed)), (warned, warned), said)
+
+    def test_a_mirror_that_flips_uvs(self):
+        self.check("MIRROR", True, use_mirror_u=True)
+        self.check("MIRROR", True, use_mirror_v=True)
+        self.check("MIRROR", True, use_mirror_v=True, show_viewport=True, show_render=False)
+
+    def test_a_flip_inside_a_sheet_of_its_own_is_fine(self):
+        self.check("MIRROR", False, neighbour=False, use_mirror_u=True)
+
+    def test_a_shift_by_part_of_a_tile(self):
+        self.check("MIRROR", True, offset_u=0.25)
+        self.check("ARRAY", True, count=3, offset_v=0.25)
+
+    def test_a_shift_by_whole_tiles_is_fine(self):
+        self.check("MIRROR", False, offset_u=1.0)
+        self.check("ARRAY", False, count=3, offset_v=-1.0)
+
+    def test_uv_warp_and_uv_project(self):
+        self.check("UV_WARP", True, uv_layer="UVMap", offset=(0.25, 0.0))
+        self.check("UV_WARP", True, neighbour=False, uv_layer="UVMap", offset=(0.25, 0.0))
+        self.check("UV_PROJECT", True, uv_layer="UVMap")
+
+    def test_modifiers_that_leave_uvs_alone(self):
+        self.check("MIRROR", False)
+        self.check("ARRAY", False, count=3)
+        self.check("SUBSURF", False)
+        self.check("MIRROR", False, use_mirror_u=True, show_viewport=False, show_render=False)

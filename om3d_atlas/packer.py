@@ -475,7 +475,7 @@ def warnings(context):
             out += _lost_warnings(name, members, types)
         out += _transparent_warnings(name, members)
         out += _value_warnings(name, members, types)
-    return out
+    return out + _modifier_warnings(context, by_set)
 
 
 def _template(members):
@@ -537,6 +537,25 @@ def _value_warnings(set_name, members, types):
                 out.append(f"Set {set_name}: {label} differs and has no texture, "
                            f"all get the one of {_template(members).name}")
     return out
+
+
+def _modifier_warnings(context, by_set):
+    """Modifiers that move UVs. They get the UVs Pack placed in a tile, so the texture shifts or
+    another tile shows. Harmless: a shift by whole tiles, and a flip in a sheet with one tile."""
+    packed = {it.name for members in by_set.values() for it in members}
+    shared = {it.name for members in by_set.values() if len(members) > 1 for it in members}
+    found = {}
+    for obj in density.mesh_objects(context):
+        for m in obj.modifiers:
+            moves = m.type in {"UV_PROJECT", "UV_WARP"}
+            if m.type in {"ARRAY", "MIRROR"}:
+                moves = m.offset_u % 1 or m.offset_v % 1
+            if m.type == "MIRROR" and (m.use_mirror_u or m.use_mirror_v):
+                moves = moves or will_pack(obj, shared)
+            if moves and (m.show_viewport or m.show_render) and will_pack(obj, packed):
+                found.setdefault(m.name, []).append(obj.name)
+    return [f"Modifier {name} changes UVs on {_names(sorted(objs))}: apply it before Pack"
+            for name, objs in sorted(found.items())]
 
 
 def _mesh_users(context):
