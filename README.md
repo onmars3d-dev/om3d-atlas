@@ -48,6 +48,7 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 - No 2:1 sheets (e.g. 4096x2048) for half-empty sets yet.
 - Tint mask RGB packing and group hints for Auto Plan are planned, not built.
 - Map types are copied as they are, with no channel repacking. Separate Roughness and Metallic textures are not packed: every object in the set would get the ones of a single material. Step 5 warns about it. Combine them into one ORM texture first.
+- Join packed objects on a copy of the scene. Revert can't give the parts of a joined mesh their own materials back: every face gets those of the first object.
 
 ## About this tool
 
