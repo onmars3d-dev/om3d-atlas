@@ -199,6 +199,20 @@ class TransparentBsdf(TransparencyCase):
         self.assertEqual(self.said(), [])
         self.assertTrue(self.item("Hair").masked)
 
+    def test_hair_next_to_such_an_opacity_map_is_not_transparent_twice(self):
+        # the Mix Shader reads the opacity sheet, which has the hair's alpha in it already
+        opacity = self.image("Cape_OP", half_clear((255, 255, 255))[..., 3:], "Non-Color")
+        self.card("Cape", factor=(opacity, "Color"), N=self.image("Cape_N", (128, 128, 255), "Non-Color"))
+        hair = material("Hair", D=self.image("Hair_D", half_clear((120, 60, 20))))
+        hair.node_tree.links.new(texture(hair, "D").outputs["Alpha"], bsdf(hair).inputs["Alpha"])
+        hair = plane("Hair", hair, x=2)
+        self.pack()
+        atlas = hair.material_slots[0].material
+        mix = next(n for n in atlas.node_tree.nodes if n.type == "MIX_SHADER")
+        self.assertColour(shown(hair, mix.inputs[0].links[0].from_node, *CLEAR)[:3], (0, 0, 0))
+        self.assertFalse(bsdf(atlas).inputs["Alpha"].is_linked)
+        self.assertEqual(bsdf(atlas).inputs["Alpha"].default_value, 1.0)
+
     def test_a_transparent_bsdf_that_does_not_reach_the_output_does_not_count(self):
         self.card(factor=("D", "Alpha"), wired=False)
         self.assertEqual(self.said(), [])

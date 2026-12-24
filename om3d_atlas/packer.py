@@ -758,8 +758,11 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
             for l in list(bsdf.inputs["Alpha"].links):
                 nt.links.remove(l)
             bsdf.inputs["Alpha"].default_value = 1.0
-    elif alpha_key in images:
-        # transparency lives in this map's alpha; a template that was opaque has no link for it
+    elif alpha_key in images and not any(
+            n.type == "TEX_IMAGE" and n.outputs["Color"].is_linked and n.image == images.get(k)
+            for k, t in types_by_key.items() if t.socket == "ALPHA" for n in nt.nodes):
+        # transparency lives in this map's alpha, there is no opacity sheet that has it as well;
+        # a template that was opaque has no link for it
         bsdf = maps._principled(nt)
         node = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image == images[alpha_key]), None)
         if bsdf is not None and node is not None and not bsdf.inputs["Alpha"].is_linked:
