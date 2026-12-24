@@ -13,6 +13,7 @@ import os
 import bpy
 
 from . import density, imaging, layout as atlas_layout, ledger, maps, packer, planner, record
+from .notes import note
 
 
 def _read_version():
@@ -335,7 +336,7 @@ class OM3D_OT_atlas_scan(bpy.types.Operator):
     bl_label = "Scan Materials"
     bl_description = ("Find every material in the collection, or in the whole scene, "
                       "with its maps, opacity and worst texel density")
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
     def poll(cls, context):
@@ -444,7 +445,7 @@ class OM3D_OT_atlas_layout_image(bpy.types.Operator):
     bl_label = "Layout Image"
     bl_description = ("Draw the current plan (sheets, tiles, size, px/cm, low tiles in red) to "
                       "<Prefix>_Layout.png in the output folder and show it in an Image Editor")
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     def invoke(self, context, event):
         """Ask before replacing a file that neither Pack nor this button wrote."""
@@ -801,7 +802,7 @@ class OM3D_PT_atlas_2_choose(_AtlasStep, bpy.types.Panel):
             col.label(text=f"{src}: {it.op_transparent:.3f}% transparent")
             col.prop(it, "op_mode")
             if it.op_note:
-                col.label(text=it.op_note, icon="INFO")
+                note(context, col, it.op_note, "INFO", boxes=1)
         if it.worst_obj:
             r = col.row(align=True)
             r.label(text=f"Worst: {it.worst_obj}  {it.td_src:.1f} px/cm")
@@ -815,12 +816,12 @@ class OM3D_PT_atlas_2_choose(_AtlasStep, bpy.types.Panel):
             op = r.operator("om3d.atlas_td_ignore", text="", icon="LOOP_BACK")
             op.name, op.material, op.ignore = n, it.name, False
         if it.uv_tile:
-            col.label(text=f"UVs in tile {it.uv_tile}: moved to 0-1 for packing", icon="INFO")
+            note(context, col, f"UVs in tile {it.uv_tile}: moved to 0-1 for packing", "INFO", boxes=1)
         if it.udim and not it.uv_error:
             col.label(text=f"UDIM textures: reads tile {1001 + it.src_tile_u + 10 * it.src_tile_v}", icon="INFO")
         if it.note:
             for part in it.note.split(" | "):
-                col.label(text=part, icon="ERROR")
+                note(context, col, part, "ERROR", boxes=1)
 
 
 class OM3D_PT_atlas_3_name(_AtlasStep, bpy.types.Panel):
@@ -831,7 +832,7 @@ class OM3D_PT_atlas_3_name(_AtlasStep, bpy.types.Panel):
         if not ok:
             return
         col = layout.column(align=True)
-        col.label(text="Added to every material and texture created")
+        note(context, col, "Added to every material and texture created")
         col.prop(state, "prefix")
         col.prop(state, "suffix")
         sets = [s.name for s in state.sets] or ["Main1"]
@@ -868,7 +869,7 @@ class OM3D_PT_atlas_4_plan(_AtlasStep, bpy.types.Panel):
         col.prop(state, "max_sets")
         layout.operator("om3d.atlas_auto_plan", icon="AUTO")
         if state.max_sets and state.over_budget:
-            layout.label(text=f"Can't reach {state.max_sets} sets: every tile is at its smallest", icon="ERROR")
+            note(context, layout, f"Can't reach {state.max_sets} sets: every tile is at its smallest", "ERROR")
 
         index = {it.name: i for i, it in enumerate(state.items)}
         groups = {}
@@ -952,7 +953,7 @@ class OM3D_PT_atlas_5_pack(_AtlasStep, bpy.types.Panel):
             return
         if record.packed_objects():
             if state.last_report:
-                layout.label(text=state.last_report, icon="CHECKMARK")
+                note(context, layout, state.last_report, "CHECKMARK")
             layout.operator("om3d.atlas_revert", icon="LOOP_BACK")
             _preview_row(layout, state)
             return
@@ -964,11 +965,11 @@ class OM3D_PT_atlas_5_pack(_AtlasStep, bpy.types.Panel):
         if bad or warn:
             b = layout.box()
             for p in bad[:6]:
-                b.label(text=p, icon="CANCEL")
+                note(context, b, p, "CANCEL", boxes=1)
             if len(bad) > 6:
                 b.label(text=f"... {len(bad) - 6} more")
             for w in warn:
-                b.label(text=w, icon="ERROR")
+                note(context, b, w, "ERROR", boxes=1)
         row = layout.row()
         row.enabled = not bad
         row.scale_y = 1.4
