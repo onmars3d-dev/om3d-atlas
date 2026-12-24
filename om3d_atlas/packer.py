@@ -767,6 +767,15 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
     return mat
 
 
+def _keep_colour(mat, image):
+    """image: the base colour sheet of a set that has an opacity sheet too, or None when no tile
+    has its transparency in the colour. Blender darkens the colour of an image by its alpha when
+    only its Color output is used. Those tiles didn't have that before, so it is switched off."""
+    if image is not None and not any(n.type == "TEX_IMAGE" and n.image == image and n.outputs["Alpha"].is_linked
+                                     for n in mat.node_tree.nodes):
+        image.alpha_mode = "CHANNEL_PACKED"
+
+
 def _emission_strengths(members, key):
     """(Emission Strength of a set, {item name: factor for its tile}). An atlas material has
     one strength: the highest in the set. The tiles of the other materials are dimmed, so each
@@ -954,6 +963,8 @@ def pack(context, progress=None):
                              masked=any(it.masked for it in members), alpha_key=alpha_key)
         if strength is not None:
             _set_emission_strength(mat, strength)
+        if any(types_by_key[k].socket == "ALPHA" for k in roles):
+            _keep_colour(mat, images.get(alpha_key))
         record.tag_atlas_material(mat, sname)
         for it in members:
             new_mat[it.name] = mat

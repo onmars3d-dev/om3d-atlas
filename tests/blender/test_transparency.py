@@ -331,6 +331,20 @@ class HairNextToACape(TransparencyCase):
         mat.node_tree.links.new(second.outputs["Alpha"], bsdf(mat).inputs["Alpha"])
         self.test_both_stay_transparent()
 
+    def test_the_colour_of_the_hair_does_not_get_darker(self):
+        # Blender multiplies a colour by its alpha when only the Color output is used, unless
+        # the image is set to Channel Packed
+        self.pack()
+        node = texture(self.hair.material_slots[0].material, "D")
+        self.assertFalse(node.outputs["Alpha"].is_linked)
+        self.assertEqual(node.image.alpha_mode, "CHANNEL_PACKED")
+        self.revert()
+        self.item("Cape").exclude = True
+        self.pack()
+        node = texture(self.hair.material_slots[0].material, "D")
+        self.assertTrue(node.outputs["Alpha"].is_linked)
+        self.assertEqual(node.image.alpha_mode, "STRAIGHT")
+
     def test_a_card_forced_opaque_stays_solid(self):
         self.plan()
         self.item("Hair").op_mode = "OPAQUE"
