@@ -70,11 +70,12 @@ def texture_name(context, state, set_name, key):
 # Opacity detection
 # --------------------------------------------------------------------------
 
+SOLID = 0.95        # a pixel with at least this opacity counts as solid: a white map has some noise
 _op_cache = {}
 
 
 def transparent_fraction(image, tile=(0, 0), channel=0):
-    """Share of pixels below 0.5 in an opacity map (R channel), or with channel=3 in the
+    """Share of pixels in an opacity map (R channel) that aren't solid, or with channel=3 in the
     alpha of a base colour map. Remembered until the next scan. For a UDIM image, reads the tile
     the material uses."""
     key = (bpy.data.filepath, image.name, image.filepath, tuple(image.size),
@@ -84,7 +85,7 @@ def transparent_fraction(image, tile=(0, 0), channel=0):
         if channel == 3 and channels < 4:
             _op_cache[key] = 0.0
         else:
-            _op_cache[key] = float((a[..., channel] < 0.5).mean())
+            _op_cache[key] = float((a[..., channel] < SOLID).mean())
         del a
     return _op_cache[key]
 

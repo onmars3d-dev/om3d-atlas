@@ -283,6 +283,36 @@ class IgnoredOpacityMap(TransparencyCase):
         self.assertEqual(self.alpha(cape, CLEAR), 1.0)
 
 
+class EvenlyTranslucent(TransparencyCase):
+    """A visor that is 60 % opaque all over: no pixel is more see-through than solid."""
+
+    def visor(self, value, in_the_colour=False):
+        if in_the_colour:
+            mat = material("Visor", D=self.image("Visor_D", (*RED, value)))
+            mat.node_tree.links.new(texture(mat, "D").outputs["Alpha"], bsdf(mat).inputs["Alpha"])
+        else:
+            mat = material("Visor", D=self.image("Visor_D", RED), OP=self.image("Visor_OP", [value] * 3, "Non-Color"))
+        obj = plane("Visor", mat)
+        self.pack()
+        return obj
+
+    def test_it_stays_that_way(self):
+        for in_the_colour in (False, True):
+            with self.subTest(in_the_colour=in_the_colour):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                self.use_scene()
+                obj = self.visor(153, in_the_colour)
+                self.assertTrue(self.item("Visor").masked)
+                self.assertAlmostEqual(self.item("Visor").op_transparent, 100.0)
+                self.assertAlmostEqual(self.alpha(obj, SOLID), 0.6, places=2)
+                self.revert("DELETE")
+
+    def test_an_almost_white_map_is_solid(self):
+        obj = self.visor(250)                           # noise from a compressed or painted map
+        self.assertFalse(self.item("Visor").masked)
+        self.assertEqual(self.alpha(obj, SOLID), 1.0)
+
+
 class UnpluggedOpacityMap(TransparencyCase):
     """An opacity texture left in the node tree without being plugged in. The material doesn't show it."""
 
