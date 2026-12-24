@@ -137,15 +137,17 @@ class Context:
 
 
 class Layout:
-    """Stands in for the layout of a panel or dialog and notes the text it would show."""
+    """Stands in for the layout of a panel or dialog and notes the text and buttons it would show."""
 
     def __init__(self):
         self.text = []
+        self.buttons = []           # names of the operators
 
     def label(self, text="", **kw):
         self.text.append(text)
 
     def operator(self, name, text="", **kw):
+        self.buttons.append(name)
         if text:
             self.text.append(text)
         return SimpleNamespace()

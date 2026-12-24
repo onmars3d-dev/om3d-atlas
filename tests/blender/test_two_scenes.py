@@ -26,6 +26,35 @@ class RevertFromAnotherScene(SceneCase):
         om3d_atlas.OM3D_OT_atlas_revert.draw(op, Context())
         return op.layout.text
 
+    def step_5(self):
+        """The buttons of step 5 in the current scene."""
+        step = SimpleNamespace(layout=Layout())
+        step.gate = lambda *args, **kw: om3d_atlas._AtlasStep.gate(step, *args, **kw)
+        om3d_atlas.OM3D_PT_atlas_5_pack.draw(step, bpy.context)
+        return step.layout.buttons
+
+    def test_step_5_has_a_revert_button_before_a_scan(self):
+        self.assertEqual(self.step_5(), ["om3d.atlas_revert"])      # nothing is planned here, so no preview
+        bpy.context.window.scene = self.packed_in
+        self.assertEqual(self.step_5()[0], "om3d.atlas_revert")
+        self.assertIn("om3d.atlas_preview_colors", self.step_5())
+        self.revert()
+        self.assertIn("om3d.atlas_pack", self.step_5())
+
+    def test_a_packed_object_appended_to_a_new_file_can_be_reverted(self):
+        path = os.path.join(self.dir, "knight.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        with bpy.data.libraries.load(path) as (_there, here):
+            here.objects = ["Body"]
+        body = here.objects[0]
+        bpy.context.scene.collection.objects.link(body)
+        self.assertEqual(self.step_5(), ["om3d.atlas_revert"])
+        self.revert()
+        self.assertEqual(body.material_slots[0].material.name, "Body")
+        self.assertEqual([l.name for l in body.data.uv_layers], ["UVMap"])
+        self.assertEqual(self.step_5(), ["om3d.atlas_pack"])        # Revert scans
+
     def test_the_dialog_lists_the_files(self):
         for action in ("MOVE", "DELETE", "KEEP"):
             self.assertIn("T_Knight_Main_D.tga", self.dialog(action))

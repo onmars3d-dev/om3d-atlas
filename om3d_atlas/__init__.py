@@ -950,14 +950,16 @@ class OM3D_PT_atlas_5_pack(_AtlasStep, bpy.types.Panel):
     bl_label = "5  Pack"
 
     def draw(self, context):
-        layout, state, ok = self.gate(context, block_when_packed=False)
+        packed = record.packed_objects()
+        layout, state, ok = self.gate(context, need_scan=not packed, block_when_packed=False)
         if not ok:
             return
-        if record.packed_objects():
+        if packed:
             if state.last_report:
                 note(context, layout, state.last_report, "CHECKMARK")
             layout.operator("om3d.atlas_revert", icon="LOOP_BACK")
-            _preview_row(layout, state)
+            if len(state.sets):         # not in another scene than the one that packed
+                _preview_row(layout, state)
             return
         row = layout.row(align=True)
         row.prop(state, "file_format", text="")
