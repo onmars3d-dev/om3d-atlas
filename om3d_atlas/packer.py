@@ -154,6 +154,20 @@ def _uv_name_note(stats, wanted):
     return ""
 
 
+def _other_colour_space(material, found, types):
+    """Names of the 8-bit textures that Blender shows in another colour space than their atlas
+    texture will have. Their values are copied as they are; 16-bit ones are converted."""
+    out = set()
+    for t in types:
+        node = found.get(t.key)
+        if node is None or node.image.is_float or not node.outputs["Color"].is_linked:
+            continue
+        space = node.image.colorspace_settings
+        if (space.is_data or space.name.startswith("Linear")) != (t.colorspace == "Non-Color"):
+            out.add(node.image.name)
+    return sorted(out)
+
+
 def _scan(context):
     state = context.scene.om3d_atlas
     keep = {it.name: (it.set_name, it.exclude, it.override, it.op_mode, it.plan_tile, it.plan_kind) for it in state.items}
@@ -260,6 +274,9 @@ def _scan(context):
         deep = sorted({n.image.name for n in found.values() if n.image.is_float})
         if deep:
             warn.append("16-bit or float texture, the atlas is written 8-bit: " + _names(deep))
+        other = _other_colour_space(m, eff, types)
+        if other:
+            warn.append("Color Space doesn't fit this kind of map, will look different: " + _names(other))
         by_texture = any(flat.get(k) and flat[k][1] == "image" for k in opacity)
         if op_node is None and alpha_node is None and by_texture:
             warn.append("Alpha comes from a texture packed as another map, comes out solid")

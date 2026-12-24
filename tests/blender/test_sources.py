@@ -81,3 +81,35 @@ class OtherWorkingSpace(SceneCase):
         self.pack()
         want = mathutils.Color((0.4, 0.3, 0.2)).from_scene_linear_to_srgb()
         self.assertColour(self.tile(bolt), [c * 255 for c in want], places=0.005)
+
+
+class ColourSpaceOfTheSource(SceneCase):
+    """The values of an 8-bit texture are copied as they are. With another Color Space than the
+    atlas texture has, they stand for another colour."""
+
+    def said(self):
+        self.plan()
+        return [w for w in self.warnings() if "Color Space" in w]
+
+    def test_one_that_differs_gives_a_warning(self):
+        normal = self.image("Body_N", (128, 128, 255), "sRGB")
+        colour = self.image("Body_D", (128, 90, 60), "Non-Color")
+        plane("Body", material("Body", D=colour, N=normal, ORM=self.image("Body_ORM", (255, 128, 0), "Non-Color")))
+        said, = self.said()
+        self.assertIn("Body_D.png, Body_N.png", said)
+        self.assertNotIn("ORM", said)
+        colour.colorspace_settings.name = "sRGB"
+        normal.colorspace_settings.name = "Non-Color"
+        self.assertEqual(self.said(), [])
+
+    def test_a_16_bit_texture_is_converted(self):
+        pixels = np.full((64, 64, 3), 30000, np.uint16)
+        plane("Body", material("Body", D=self.image("Body_D", pixels, "Non-Color")))
+        self.assertEqual(self.said(), [])
+
+    def test_opacity_in_the_alpha_has_no_colour_space(self):
+        opacity = self.image("Leaf_OP", (255, 255, 255, 60))
+        mat = material("Leaf", D=self.image("Leaf_D", (128, 90, 60)), OP=opacity)
+        mat.node_tree.links.new(texture(mat, "OP").outputs["Alpha"], bsdf(mat).inputs["Alpha"])
+        plane("Leaf", mat)
+        self.assertEqual(self.said(), [])
