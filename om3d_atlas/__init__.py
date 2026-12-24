@@ -504,7 +504,8 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
                ("DELETE", "Delete", "Delete them for good. Undo can't bring them back. "
                                     "Handy while testing, so old atlases don't pile up"),
                ("KEEP", "Keep", "Leave them where they are")],
-        default="MOVE")
+        default="MOVE", options={"SKIP_SAVE"})
+    last_choice = "MOVE"    # until Blender closes
 
     @classmethod
     def poll(cls, context):
@@ -514,6 +515,10 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
         return True
 
     def invoke(self, context, event):
+        if not self.properties.is_property_set("file_action"):
+            # another .blend may still need the files: start on the safe choice
+            self.file_action = ("KEEP" if record.other_blend(context.scene)
+                                else OM3D_OT_atlas_revert.last_choice)
         wm = context.window_manager
         try:
             return wm.invoke_props_dialog(self, width=420, title="Revert Atlas", confirm_text="Revert")
@@ -527,6 +532,9 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
         if not files:
             return
         col.separator()
+        other = record.other_blend(context.scene)
+        if other:
+            col.label(text=f"Packed in {other}, which may still use these files", icon="ERROR")
         col.label(text="Packed textures:")
         col.row(align=True).prop(self, "file_action", expand=True)
         box = col.box().column(align=True)
@@ -548,6 +556,8 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
 
     def execute(self, context):
         action = self.file_action
+        if not record.other_blend(context.scene):
+            OM3D_OT_atlas_revert.last_choice = action
         r = packer.revert(context, files=action)
         f = r["files"]
         context.scene.om3d_atlas.last_report = ""

@@ -28,6 +28,7 @@ _FAKE = "om3d_atlas_fake"          # original material: Pack switched its fake u
 _LAYOUT = "om3d_atlas_layout"      # image: the layout preview Pack rendered
 _ATLAS_IMAGE = "om3d_atlas_image"  # image: Pack made it; the texture name it was made for
 _FILES = "om3d_atlas_written"      # scene: ledger text (files the last Pack wrote)
+_BLEND = "om3d_atlas_blend"        # scene: the .blend the last Pack ran in ("" = not saved yet)
 
 
 # --------------------------------------------------------------------------
@@ -156,6 +157,20 @@ def start_files(scene):
     """A new Pack starts a new list: files an earlier Pack left behind are the user's now."""
     if _FILES in scene:
         del scene[_FILES]
+    scene[_BLEND] = bpy.data.filepath
+
+
+def other_blend(scene):
+    """Name of the .blend the last Pack ran in when that is another file than this one, and
+    may still use the packed textures. "" when they belong to this file."""
+    was, now = scene.get(_BLEND), bpy.data.filepath
+    if was is None or os.path.normcase(was) == os.path.normcase(now):
+        return ""
+    folder = os.path.normcase(os.path.dirname(now)) + os.sep
+    if ((not was or os.path.normcase(os.path.basename(was)) == os.path.normcase(os.path.basename(now)))
+            and all(os.path.normcase(p).startswith(folder) for p in files(scene))):
+        return ""                       # the project folder was copied or moved, textures included
+    return os.path.basename(was) or "a .blend that wasn't saved yet"
 
 
 def file_written(scene, path):
@@ -239,6 +254,7 @@ def restore(scene, files="MOVE"):
         result = ledger.Result()
     else:
         result = led.take_away(in_use=_images_in_use(), permanent=files == "DELETE")
-    if _FILES in scene:
-        del scene[_FILES]
+    for key in (_FILES, _BLEND):
+        if key in scene:
+            del scene[key]
     return {"objects": len(objs), "meshes": len(meshes), "materials": mats, "files": result}

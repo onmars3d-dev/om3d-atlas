@@ -2,11 +2,13 @@
 """Packed projects that get copied, moved or saved under another name."""
 import os
 import shutil
+from types import SimpleNamespace
 
 import bpy
 
+import om3d_atlas
 from om3d_atlas import record
-from scenes import RED, SceneCase, material, plane, texture
+from scenes import RED, Context, SceneCase, material, plane, texture
 
 
 class ProjectCase(SceneCase):
@@ -77,3 +79,57 @@ class MovedProject(ProjectCase):
         self.open(self.a, "knight.blend")
         self.revert("DELETE")
         self.assertEqual(os.listdir(os.path.join(self.dir, "Shared")), [])
+
+
+class SavedUnderAnotherName(ProjectCase):
+    """What the Revert dialog starts on. Another .blend may still use the packed files."""
+
+    def setUp(self):
+        super().setUp()
+        om3d_atlas.OM3D_OT_atlas_revert.last_choice = "MOVE"
+        self.pack()
+        self.save(self.a, "knight.blend")
+
+    def dialog_starts_on(self, given=None):
+        dialog = SimpleNamespace(file_action=given or "MOVE",
+                                 properties=SimpleNamespace(is_property_set=lambda name: given is not None))
+        om3d_atlas.OM3D_OT_atlas_revert.invoke(dialog, Context(), None)
+        return dialog.file_action
+
+    def test_the_same_file_moves(self):
+        self.open(self.a, "knight.blend")
+        self.assertEqual(self.dialog_starts_on(), "MOVE")
+        self.assertEqual(record.other_blend(bpy.context.scene), "")
+
+    def test_a_new_version_keeps_and_names_the_older_file(self):
+        self.save(self.a, "knight_v2.blend")
+        self.assertEqual(self.dialog_starts_on(), "KEEP")
+        self.assertEqual(record.other_blend(bpy.context.scene), "knight.blend")
+
+    def test_a_choice_made_on_purpose_is_respected(self):
+        self.save(self.a, "knight_v2.blend")
+        self.assertEqual(self.dialog_starts_on(given="DELETE"), "DELETE")
+
+    def test_a_copied_project_owns_its_files(self):
+        shutil.copytree(self.a, self.b)
+        self.open(self.b, "knight.blend")
+        self.assertEqual(self.dialog_starts_on(), "MOVE")
+
+    def test_the_same_name_in_another_folder_sharing_the_textures_keeps(self):
+        self.revert("DELETE")
+        self.state.output_dir = os.path.join(self.dir, "Shared")
+        self.pack()
+        os.makedirs(self.b)
+        self.save(self.b, "knight.blend")
+        self.assertEqual(self.dialog_starts_on(), "KEEP")
+
+    def test_keeping_for_an_older_file_is_not_remembered_as_the_choice(self):
+        self.save(self.a, "knight_v2.blend")
+        self.revert("KEEP")
+        self.pack()
+        self.assertEqual(self.dialog_starts_on(), "MOVE")
+
+    def test_the_last_choice_is_remembered(self):
+        self.revert("DELETE")
+        self.pack()
+        self.assertEqual(self.dialog_starts_on(), "DELETE")
