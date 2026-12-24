@@ -322,6 +322,16 @@ def auto_plan(context):
     relayout(context)
 
 
+def _own_textures(active):
+    """Files Pack must not write over: every texture the scene uses, except what an earlier
+    Pack made, unless a material that is about to be packed reads it."""
+    images = {i for i in bpy.data.images if i.users and not record.made_by_pack(i)}
+    for it in active:
+        if it.material and it.material.node_tree:
+            images.update(n.image for n in it.material.node_tree.nodes if n.type == "TEX_IMAGE" and n.image)
+    return {os.path.normcase(os.path.abspath(p)) for i in images for p in imaging.file_paths(i)}
+
+
 def problems(context):
     """Blocking problems for Pack, as a list of strings."""
     state = context.scene.om3d_atlas
@@ -347,6 +357,11 @@ def problems(context):
             out.append(f"{it.name}: set {it.set_name} does not fit {state.max_size}")
         if it.uv_error:
             out.append(f"{it.name}: {it.note}")
+    own = _own_textures(active)
+    for path in planned_files(context):
+        if os.path.normcase(os.path.abspath(path)) in own:
+            out.append(f"{os.path.basename(path)} is a texture this scene uses: "
+                       "change the prefix, set name or output folder")
     names = {it.name for it in active}
     out += _shared_mesh_conflicts(context, names)
     # a change to linked data lasts until the file is closed, then it is gone

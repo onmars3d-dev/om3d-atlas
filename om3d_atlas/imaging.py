@@ -26,18 +26,30 @@ def udim_number(tile):
     return 1001 + u + 10 * v
 
 
+def _tile_file(image, tile):
+    path = bpy.path.abspath(image.filepath, library=image.library)
+    if "<UDIM>" in path:
+        return path.replace("<UDIM>", str(udim_number(tile)))
+    if "<UVTILE>" in path:
+        u, v = tile
+        return path.replace("<UVTILE>", f"u{u + 1}_v{v + 1}")
+    return None
+
+
 def tile_path(image, tile):
     """File of one UDIM tile of a TILED image, or None if it isn't on disk."""
-    path = bpy.path.abspath(image.filepath)
-    n = str(udim_number(tile))
-    if "<UDIM>" in path:
-        path = path.replace("<UDIM>", n)
-    elif "<UVTILE>" in path:
-        u, v = tile
-        path = path.replace("<UVTILE>", f"u{u + 1}_v{v + 1}")
-    else:
-        return None
-    return path if os.path.exists(path) else None
+    path = _tile_file(image, tile)
+    return path if path and os.path.exists(path) else None
+
+
+def file_paths(image):
+    """Every file an image reads: one, or one per tile of a UDIM image. Doesn't touch the disk."""
+    if not image.filepath:
+        return []
+    if image.source != "TILED":
+        return [bpy.path.abspath(image.filepath, library=image.library)]
+    tiles = [((t.number - 1001) % 10, (t.number - 1001) // 10) for t in image.tiles]
+    return [p for p in (_tile_file(image, t) for t in tiles) if p]
 
 
 def load_source(image, tile=(0, 0), as_srgb=False):

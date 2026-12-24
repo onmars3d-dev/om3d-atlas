@@ -91,3 +91,72 @@ class LayoutImageOnDisk(SceneCase):
     def test_the_layout_button_does_not_ask_when_there_is_no_file(self):
         os.remove(self.own)
         self.assertEqual(self.press_layout_image(), [])
+
+
+class SourceTextureInTheOutputFolder(SceneCase):
+    """A texture the scene uses is already called what Pack is about to write."""
+
+    def setUp(self):
+        super().setUp()
+        self.state.file_format = "PNG"
+        self.path = write_png(os.path.join(self.out, "T_Knight_Main_D.png"), flat(RED))
+        self.bytes = self.read()
+
+    def read(self):
+        with open(self.path, "rb") as fh:
+            return fh.read()
+
+    def check_blocked(self):
+        self.plan()
+        self.assertTrue(any("T_Knight_Main_D.png" in p and "change the prefix" in p for p in self.problems()),
+                        self.problems())
+        with self.assertRaises(RuntimeError):
+            bpy.ops.om3d.atlas_pack()
+        self.assertEqual(self.read(), self.bytes)
+
+    def test_a_texture_being_packed_blocks_pack(self):
+        plane("Body", material("Body", D=bpy.data.images.load(self.path)))
+        self.check_blocked()
+
+    def test_a_texture_another_material_uses_blocks_pack(self):
+        plane("Body", material("Body", D=self.image("Body_D", BLUE)))
+        plane("Wall", material("Wall", D=bpy.data.images.load(self.path)), x=2)
+        bpy.ops.om3d.atlas_scan()
+        self.item("Wall").exclude = True
+        bpy.ops.om3d.atlas_auto_plan()
+        self.check_blocked()
+
+    def test_an_atlas_texture_used_as_a_source_blocks_pack(self):
+        # the artist built a material around an atlas texture they kept
+        os.remove(self.path)
+        body = plane("Body", material("Body", D=self.image("Body_D", BLUE)))
+        self.pack()
+        self.bytes = self.read()
+        atlas = texture(body.material_slots[0].material, "D").image
+        plane("Wall", material("Wall", D=atlas), x=2)
+        self.revert("KEEP")
+        self.check_blocked()
+
+    def test_a_tile_of_a_udim_texture_blocks_pack(self):
+        self.state.suffix = "_1001"
+        self.path = write_png(os.path.join(self.out, "T_Knight_Main_1001_D.png"), flat(RED))
+        self.bytes = self.read()
+        img = bpy.data.images.load(self.path)
+        img.source = "TILED"
+        img.filepath = os.path.join(self.out, "T_Knight_Main_<UDIM>_D.png")
+        plane("Body", material("Body", D=img))
+        self.plan()
+        self.assertTrue(any("T_Knight_Main_1001_D.png" in p for p in self.problems()), self.problems())
+
+    def test_another_prefix_packs(self):
+        plane("Body", material("Body", D=bpy.data.images.load(self.path)))
+        self.state.prefix = "Hero"
+        self.pack()
+        self.assertEqual(self.read(), self.bytes)
+
+    def test_files_of_an_earlier_pack_do_not_block(self):
+        os.remove(self.path)
+        plane("Body", material("Body", D=self.image("Body_D", BLUE)))
+        self.pack()
+        self.revert("KEEP")
+        self.pack()

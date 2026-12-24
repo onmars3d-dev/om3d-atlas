@@ -113,6 +113,11 @@ def tag_layout_image(image):
     image[_LAYOUT] = True
 
 
+def made_by_pack(image):
+    """True for an atlas texture or a layout image, not for one of the artist's own."""
+    return _ATLAS_IMAGE in image or _LAYOUT in image
+
+
 def is_layout_image(image):
     return image is not None and bool(image.get(_LAYOUT))
 
