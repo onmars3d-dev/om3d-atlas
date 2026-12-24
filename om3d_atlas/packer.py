@@ -260,7 +260,7 @@ def _scan(context):
         if op_node is None and alpha_node is None and by_texture:
             warn.append("Alpha comes from a texture packed as another map, comes out solid")
         it.warn = " | ".join(warn)
-        it.lost = _names(sorted({n.image.name for n in maps.in_use(m, rest)}))
+        it.lost = json.dumps(maps.ways_out(m, rest))
         it.see_through = maps.see_through(m, found) if op_node is None else ""
         it.uv_error = bool(out or no_uv or udim_err or other_uv or no_data)
         it.udim = bool(udim)
@@ -451,6 +451,7 @@ def problems(context):
 def warnings(context):
     """Non-blocking warnings (shown in yellow, Pack still runs)."""
     state = context.scene.om3d_atlas
+    types = map_types(context)
     out = []
     by_set = {}
     for it in state.items:
@@ -471,21 +472,32 @@ def warnings(context):
         if not it.exclude and it.warn:
             out += [f"{it.name}: {w}" for w in it.warn.split(" | ")]
     for name, members in by_set.items():
-        losers = [it for it in members if it.lost]
-        if losers and len(members) > 1:
-            # the atlas material is a copy of the template, its unpacked textures included
-            top = _template(members)
-            what = (f"all its objects will use {top.lost}" if top.lost
-                    else ", ".join(f"{it.name} loses {it.lost}" for it in losers[:3]))
-            out.append(f"Set {name} will look wrong: {what}")
+        if len(members) > 1:
+            out += _lost_warnings(name, members, types)
         out += _transparent_warnings(name, members)
-        out += _value_warnings(name, members, map_types(context))
+        out += _value_warnings(name, members, types)
     return out
 
 
 def _template(members):
     """The item whose material a set's atlas material is copied from: the one with most maps."""
     return max(members, key=lambda it: len(it.roles.split(",")) if it.roles else 0)
+
+
+def _lost_warnings(set_name, members, types):
+    """Textures that show in a material but aren't packed. The atlas material is a copy of the
+    template, so every object gets those of the template, except in an input that a map of
+    another material takes over."""
+    lost = {it.name: json.loads(it.lost) for it in members if it.lost not in {"", "{}"}}
+    if not lost:
+        return []
+    top = _template(members)
+    new = {r for it in members for r in it.roles.split(",")} - set(top.roles.split(","))
+    taken = {name for t in types if t.key in new for name in maps.SOCKETS.get(t.socket, ())}
+    kept = [image for image, ways in lost.get(top.name, {}).items() if set(ways) - taken]
+    what = (f"all its objects will use {_names(kept)}" if kept
+            else ", ".join(f"{n} loses {_names(list(images))}" for n, images in list(lost.items())[:3]))
+    return [f"Set {set_name} will look wrong: {what}"]
 
 
 def _transparent_warnings(set_name, members):

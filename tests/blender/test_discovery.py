@@ -81,8 +81,8 @@ class SeveralTexturesInOneInput(SceneCase):
 class SeparateRoughness(SceneCase):
     """Roughness as its own texture isn't a map type Pack knows."""
 
-    def part(self, name, x, rough=True, wired=True):
-        mat = material(name, D=self.image(name + "_D", GREY))
+    def part(self, name, x, rough=True, wired=True, **extra):
+        mat = material(name, D=self.image(name + "_D", GREY), **extra)
         if rough:
             node = add_texture(mat, self.image(name + "_Rough", GREY, "Non-Color"), "rough")
             if wired:
@@ -112,6 +112,39 @@ class SeparateRoughness(SceneCase):
         said = self.said()
         self.assertEqual(len(said), 1, self.warnings())
         self.assertIn("B loses B_Rough.png", said[0])
+
+    def data(self, name):
+        return self.image(name, (128, 128, 255), "Non-Color")
+
+    def test_a_texture_that_the_orm_map_of_another_part_replaces(self):
+        # the atlas material is a copy of A, but its roughness comes from the ORM atlas
+        self.part("A", 0, N=self.data("A_N"))
+        self.part("B", 2, rough=False, ORM=self.data("B_ORM"))
+        said = self.said()
+        self.assertEqual(len(said), 1, self.warnings())
+        self.assertIn("A loses A_Rough.png", said[0])
+        self.assertNotIn("all its objects", said[0])
+        self.pack()         # and that is what happens
+        rough = bsdf(bpy.data.objects["A"].material_slots[0].material).inputs["Roughness"]
+        self.assertEqual(rough.links[0].from_node.type, "SEPARATE_COLOR")
+
+    def test_a_height_that_the_normal_map_of_another_part_replaces(self):
+        mat = self.part("A", 0, rough=False, ORM=self.data("A_ORM")).material_slots[0].material
+        bump = mat.node_tree.nodes.new("ShaderNodeBump")
+        mat.node_tree.links.new(add_texture(mat, self.data("A_Height")).outputs[0], bump.inputs["Height"])
+        mat.node_tree.links.new(bump.outputs[0], bsdf(mat).inputs["Normal"])
+        self.part("B", 2, rough=False, N=self.data("B_N"))
+        said = self.said()
+        self.assertEqual(len(said), 1, self.warnings())
+        self.assertIn("A loses A_Height.png", said[0])
+
+    def test_a_texture_that_also_shows_somewhere_else_stays(self):
+        mat = self.part("A", 0, N=self.data("A_N")).material_slots[0].material
+        mat.node_tree.links.new(texture(mat, "rough").outputs[0], bsdf(mat).inputs["Specular IOR Level"])
+        self.part("B", 2, rough=False, ORM=self.data("B_ORM"))
+        said = self.said()
+        self.assertEqual(len(said), 1, self.warnings())
+        self.assertIn("all its objects will use A_Rough.png", said[0])
 
     def test_a_texture_that_nothing_uses_does_no_harm(self):
         self.part("A", 0, wired=False)

@@ -189,15 +189,17 @@ def base_alpha_node(material, found, types):
     return None
 
 
-def _upstream_nodes(socket):
-    """Every node that feeds *socket*, directly or through others."""
+def _upstream_nodes(socket, stop=None):
+    """Every node that feeds *socket*, directly or through others. What feeds the node *stop*
+    is left out."""
     seen, todo = {}, [socket]
     while todo:
         for link in todo.pop().links:
             node = link.from_node
             if node.name not in seen:
                 seen[node.name] = node
-                todo += [i for i in node.inputs if i.is_linked]
+                if node != stop:
+                    todo += [i for i in node.inputs if i.is_linked]
     return list(seen.values())
 
 
@@ -216,11 +218,23 @@ def see_through(material, found):
     return "other"
 
 
-def in_use(material, nodes):
-    """Those of *nodes* that reach the material output, so removing or swapping them shows."""
-    out = _output(material.node_tree) if material.node_tree else None
-    names = {n.name for s in out.inputs for n in _upstream_nodes(s)} if out else set()
-    return [n for n in nodes if n.name in names]
+def ways_out(material, nodes):
+    """{image name: ways} for those of *nodes* that reach the material output, so removing or
+    swapping them shows. ways: names of the Principled inputs they feed, "" for any other way."""
+    nt = material.node_tree
+    out = _output(nt) if nt else None
+    if out is None:
+        return {}
+    bsdf = _principled(nt)
+    reached = [("", n) for s in out.inputs for n in _upstream_nodes(s, stop=bsdf)]
+    if any(n == bsdf for _way, n in reached):
+        reached += [(s.name, n) for s in bsdf.inputs for n in _upstream_nodes(s)]
+    images = {n.name: n.image.name for n in nodes}
+    ways = {}
+    for way, n in reached:
+        if n.name in images:
+            ways.setdefault(images[n.name], set()).add(way)
+    return {name: sorted(w) for name, w in sorted(ways.items())}
 
 
 def flat_value(material, mtype):
