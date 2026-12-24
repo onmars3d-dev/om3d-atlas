@@ -283,9 +283,11 @@ def _scan(context):
         if rest:
             warn.append("texture not packed (not a known map type): "
                         + _names(sorted(n.image.name for n in rest)))
-        moved = [k for k in maps.mapped(found)]
+        moved = maps.mapped(eff)
         if moved:
             warn.append("Mapping node is dropped on " + ", ".join(moved))
+        for what, keys in maps.not_by_uv(eff).items():
+            warn.append(f"{what} dropped on {', '.join(keys)}: Pack uses the UV map")
         deep = sorted({n.image.name for n in found.values() if n.image.is_float})
         if deep:
             warn.append("16-bit or float texture, the atlas is written 8-bit: " + _names(deep))
@@ -650,23 +652,45 @@ def _value_warnings(set_name, members, types):
     return out
 
 
+# The modifiers that can read a texture by UV: its settings on them
+_BY_UV = {**dict.fromkeys(("DISPLACE", "WARP", "WAVE"), ("texture", "texture_coords", "uv_layer")),
+          **dict.fromkeys(("VERTEX_WEIGHT_EDIT", "VERTEX_WEIGHT_MIX", "VERTEX_WEIGHT_PROXIMITY"),
+                          ("mask_texture", "mask_tex_mapping", "mask_tex_uv_layer"))}
+
+
+def _reads_uvs(modifier, mesh):
+    """Whether a modifier places its texture with the UVs that Pack moves: the active UV map,
+    unless it has the name of another one."""
+    if modifier.type not in _BY_UV:
+        return False
+    texture, by, uv_map = (getattr(modifier, name) for name in _BY_UV[modifier.type])
+    return texture is not None and by == "UV" and (uv_map == ATLAS_UV or uv_map not in mesh.uv_layers)
+
+
 def _modifier_warnings(context, by_set):
-    """Modifiers that move UVs. They get the UVs Pack placed in a tile, so the texture shifts or
-    another tile shows. Harmless: a shift by whole tiles, and a flip in a sheet with one tile."""
+    """Modifiers that move UVs, or read a texture by UV. They get the UVs Pack placed in a tile, so
+    the texture shifts or another tile shows, or the mesh changes. Harmless: a shift by whole
+    tiles, and a flip or a texture in a sheet with one tile."""
     packed = {it.name for members in by_set.values() for it in members}
     shared = {it.name for members in by_set.values() if len(members) > 1 for it in members}
-    found = {}
+    found, reading = {}, {}
     for obj in density.mesh_objects(context):
         for m in obj.modifiers:
+            if not (m.show_viewport or m.show_render):
+                continue
             moves = m.type in {"UV_PROJECT", "UV_WARP"}
             if m.type in {"ARRAY", "MIRROR"}:
                 moves = m.offset_u % 1 or m.offset_v % 1
             if m.type == "MIRROR" and (m.use_mirror_u or m.use_mirror_v):
                 moves = moves or will_pack(obj, shared)
-            if moves and (m.show_viewport or m.show_render) and will_pack(obj, packed):
+            if moves and will_pack(obj, packed):
                 found.setdefault(m.name, []).append(obj.name)
-    return [f"Modifier {name} changes UVs on {_names(sorted(objs))}: apply it before Pack"
-            for name, objs in sorted(found.items())]
+            elif _reads_uvs(m, obj.data) and will_pack(obj, shared):
+                reading.setdefault(m.name, []).append(obj.name)
+    return ([f"Modifier {name} changes UVs on {_names(sorted(objs))}: apply it before Pack"
+             for name, objs in sorted(found.items())]
+            + [f"Modifier {name} reads its texture by UV on {_names(sorted(objs))}: "
+               "pick a UV map in it, or apply it before Pack" for name, objs in sorted(reading.items())])
 
 
 def _mesh_users(context):
@@ -833,6 +857,7 @@ def _make_material(name, template, found_template, images, types_by_key, plugged
                 _ignore_opacity(nt, node, maps._principled(nt))
                 continue
             node.image = images[key]
+            node.projection = "FLAT"
             for l in list(node.inputs["Vector"].links):
                 nt.links.remove(l)
             nt.links.new(uv_node.outputs["UV"], node.inputs["Vector"])

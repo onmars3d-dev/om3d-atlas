@@ -427,13 +427,49 @@ def same_image(node):
                      if n.type == "TEX_IMAGE" and n.image == node.image and n != node]
 
 
+def _placement(node):
+    """What places an image node's texture: (UV map, mapping, other).
+    UV map: the name in a UV Map or Attribute node, or "". mapping: whether there is a Mapping
+    node on the way. other: what places the texture apart from those, for a message, or ""."""
+    name, mapping, other, seen = "", False, "", set()
+    links = node.inputs["Vector"].links
+    while links and links[0].from_node.name not in seen:
+        n, output = links[0].from_node, links[0].from_socket.name
+        seen.add(n.name)                    # nodes can be wired in a loop
+        links = n.inputs[0].links if n.type == "MAPPING" else \
+            next((s.links for s in n.inputs if s.is_linked), ())
+        if n.type == "REROUTE" or n.mute:
+            continue
+        if n.type == "MAPPING":
+            mapping = True
+        elif n.type == "UVMAP":
+            name = n.uv_map
+        elif n.type == "ATTRIBUTE" and n.attribute_type == "GEOMETRY":
+            name = n.attribute_name
+        elif n.type != "TEX_COORD":
+            other = f"{n.bl_label} node is"
+        elif output != "UV":
+            other = f"{output} coordinates are"
+    if not other and node.projection != "FLAT":
+        other = f"{node.projection.title()} projection is"
+    return name, mapping, other
+
+
 def mapped(found):
-    """Keys of the maps whose image node is fed by a Mapping node. Pack places every
-    atlas texture with AtlasUV, so that Mapping is dropped."""
-    out = []
+    """Keys of the maps whose texture goes through a Mapping node. Pack places every atlas
+    texture with AtlasUV, so that Mapping is dropped."""
+    return [key for key, node in found.items() if any(_placement(n)[1] for n in same_image(node))]
+
+
+def not_by_uv(found):
+    """{what: keys of the maps} for the packed textures that something else than a UV map places.
+    Pack drops that too."""
+    out = {}
     for key, node in found.items():
-        if any(l.from_node.type == "MAPPING" for n in same_image(node) for l in n.inputs["Vector"].links):
-            out.append(key)
+        shown = [n for n in same_image(node) if any(o.is_linked for o in n.outputs)]
+        for what in dict.fromkeys(_placement(n)[2] for n in shown):
+            if what:
+                out.setdefault(what, []).append(key)
     return out
 
 
@@ -442,20 +478,8 @@ def uv_names(found):
     when one that is wired up has no such node: it reads the UV map that is on for render."""
     out = set()
     for node in (n for f in found.values() for n in same_image(f)):
-        links = node.inputs["Vector"].links
-        name, seen = "", set()
-        while links and links[0].from_node.name not in seen:
-            n = links[0].from_node
-            seen.add(n.name)                # nodes can be wired in a loop
-            if n.type == "UVMAP":
-                name = n.uv_map
-            if n.type == "ATTRIBUTE" and n.attribute_type == "GEOMETRY":
-                name = n.attribute_name
-            if n.type == "MAPPING":
-                links = n.inputs["Vector"].links
-            else:
-                links = n.inputs[0].links if n.type == "REROUTE" else ()
-        if name or any(o.is_linked for o in node.outputs):
+        name, _mapping, other = _placement(node)
+        if name or (not other and any(o.is_linked for o in node.outputs)):
             out.add(name)
     return out
 

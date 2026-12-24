@@ -231,6 +231,95 @@ class NamedUvMap(SceneCase):
         self.pack()
 
 
+class PlacedByMoreThanTheUvMap(SceneCase):
+    """Pack places every atlas texture with the UV map alone. Anything else that places a texture
+    is dropped, and step 5 says so."""
+
+    def setUp(self):
+        super().setUp()
+        self.mat = material("Body", D=self.image("Body_D", RED), N=self.image("Body_N", (128, 128, 255), "Non-Color"))
+        self.body = plane("Body", self.mat)
+        plane("Belt", material("Belt", D=self.image("Belt_D", BLUE)), x=2)
+
+    def wire(self, output, *kinds, to="D"):
+        """output -> a new node of each kind -> the texture."""
+        nt = self.mat.node_tree
+        for kind in kinds:
+            node = nt.nodes.new(kind)
+            nt.links.new(output, node.inputs[0])
+            output = node.outputs[0]
+        nt.links.new(output, texture(self.mat, to).inputs["Vector"])
+
+    def coordinates(self, name):
+        return self.mat.node_tree.nodes.new("ShaderNodeTexCoord").outputs[name]
+
+    def said(self):
+        self.plan()
+        self.assertEqual(self.problems(), [])
+        return [w for w in self.warnings() if "dropped" in w]
+
+    def test_other_coordinates(self):
+        for name in ("Object", "Generated", "Window"):
+            with self.subTest(name=name):
+                self.wire(self.coordinates(name))
+                self.assertEqual(self.said(), [f"Body: {name} coordinates are dropped on D: Pack uses the UV map"])
+
+    def test_all_maps_that_have_them_are_in_one_line(self):
+        out = self.coordinates("Object")
+        self.wire(out, "ShaderNodeMapping")
+        self.wire(out, to="N")
+        self.assertEqual(self.said(), ["Body: Mapping node is dropped on D",
+                                       "Body: Object coordinates are dropped on D, N: Pack uses the UV map"])
+
+    def test_nodes_that_change_the_uvs(self):
+        self.wire(self.coordinates("UV"), "ShaderNodeVectorMath", "NodeReroute")
+        self.assertEqual(self.said(), ["Body: Vector Math node is dropped on D: Pack uses the UV map"])
+
+    def test_a_mapping_node_behind_a_reroute(self):
+        self.wire(self.coordinates("UV"), "ShaderNodeMapping", "NodeReroute")
+        self.assertEqual(self.said(), ["Body: Mapping node is dropped on D"])
+
+    def test_the_uv_map_itself_is_fine(self):
+        uv_map, attribute = (self.mat.node_tree.nodes.new(k) for k in ("ShaderNodeUVMap", "ShaderNodeAttribute"))
+        attribute.attribute_name = "UVMap"
+        for output in (self.coordinates("UV"), uv_map.outputs[0], attribute.outputs["Vector"]):
+            with self.subTest(node=output.node.bl_idname):
+                self.wire(output, "NodeReroute")
+                self.assertEqual(self.said(), [])
+
+    def test_a_node_that_is_switched_off(self):
+        self.wire(self.coordinates("UV"), "ShaderNodeVectorMath")
+        next(n for n in self.mat.node_tree.nodes if n.type == "VECT_MATH").mute = True
+        self.assertEqual(self.said(), [])
+
+    def test_a_second_node_that_nothing_uses(self):
+        spare = add_texture(self.mat, texture(self.mat, "D").image)
+        self.mat.node_tree.links.new(self.coordinates("Object"), spare.inputs["Vector"])
+        self.assertEqual(self.said(), [])
+
+    def test_a_box_projection(self):
+        self.wire(self.coordinates("Object"))
+        texture(self.mat, "D").projection = "BOX"
+        texture(self.mat, "N").projection = "BOX"
+        self.assertEqual(self.said(), ["Body: Object coordinates are dropped on D: Pack uses the UV map",
+                                       "Body: Box projection is dropped on N: Pack uses the UV map"])
+        self.pack()             # every object of the set has this material, and shows its own tile
+        atlas = self.body.material_slots[0].material
+        self.assertEqual([texture(atlas, k).projection for k in ("D", "N")], ["FLAT", "FLAT"])
+        self.revert()
+        self.assertEqual(texture(self.mat, "D").projection, "BOX")
+
+    def test_a_texture_without_uvs_does_not_count_as_reading_the_render_map(self):
+        add_uv_map(self.body.data, "Bake", 1.0)
+        self.wire(self.coordinates("Object"))
+        uv_map = self.mat.node_tree.nodes.new("ShaderNodeUVMap")
+        uv_map.uv_map = "Bake"
+        self.wire(uv_map.outputs[0], "ShaderNodeVectorMath", to="N")
+        self.plan()
+        self.assertEqual(len(self.problems()), 1, self.problems())
+        self.assertIn("click the camera icon on Bake", self.problems()[0])
+
+
 class ModifiersThatMoveUvs(SceneCase):
     """A modifier gets the UVs that Pack moved into a tile, so one that flips or shifts them can
     end up in the tile next to it. The warning has to match what really happens."""
@@ -295,3 +384,60 @@ class ModifiersThatMoveUvs(SceneCase):
         self.check("ARRAY", False, count=3)
         self.check("SUBSURF", False)
         self.check("MIRROR", False, use_mirror_u=True, show_viewport=False, show_render=False)
+
+
+class ModifiersWithATexture(SceneCase):
+    """A modifier can read a texture by UV. Without the name of a UV map it takes the active one,
+    which is AtlasUV after Pack, so the mesh changes."""
+
+    def shape(self, obj):
+        me = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        return np.array([[*v.co, *(g.weight for g in v.groups)] for v in me.vertices])
+
+    def check(self, kind, warned, neighbour=True, inset=8, by="texture_coords", image="texture", **settings):
+        with self.subTest(kind=kind, neighbour=neighbour, **settings):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            self.use_scene()
+            self.state.inset = inset
+            ramp = np.zeros((64, 64, 3), np.uint8)
+            ramp[:] = np.arange(64)[None, :, None] * 4
+            body = plane("Body", material("Body", D=self.image("Body_D", RED)))
+            body.vertex_groups.new(name="Group").add(range(4), 1.0, "REPLACE")
+            if neighbour:
+                plane("Belt", material("Belt", D=self.image("Belt_D", BLUE)), x=5)
+            tex = bpy.data.textures.new("Wrinkles", "IMAGE")
+            tex.image = self.image("Wrinkles", ramp, "Non-Color")
+            m = body.modifiers.new("Wrinkles", kind)
+            setattr(m, image, tex)
+            setattr(m, by, "UV")
+            for name, value in settings.items():
+                setattr(m, name, value)
+            before = self.shape(body)
+            self.plan()
+            said = [w for w in self.warnings() if "Wrinkles" in w and "Body" in w]
+            self.pack()
+            changed = np.abs(self.shape(body) - before).max() > 0.05
+            self.assertEqual((len(said), bool(changed)), (warned, warned), said)
+
+    def test_displace(self):
+        self.check("DISPLACE", True)
+        self.check("DISPLACE", True, uv_layer="Gone")
+
+    def test_with_the_uv_map_picked_in_it_nothing_changes(self):
+        self.check("DISPLACE", False, uv_layer="UVMap")
+
+    def test_what_does_not_read_uvs(self):
+        self.check("DISPLACE", False, texture_coords="LOCAL")
+        self.check("DISPLACE", False, texture=None)
+        self.check("DISPLACE", False, show_viewport=False, show_render=False)
+
+    def test_a_sheet_of_its_own_is_fine(self):
+        # but for the padding, which is less than 1% of a real texture and a lot of a 64 px one
+        self.check("DISPLACE", False, neighbour=False, inset=0)
+
+    def test_wave(self):
+        self.check("WAVE", True, time_offset=-30, height=1)
+
+    def test_vertex_weights(self):
+        self.check("VERTEX_WEIGHT_EDIT", True, by="mask_tex_mapping", image="mask_texture", vertex_group="Group",
+                   mask_constant=1.0, falloff_type="LINEAR", invert_falloff=True)
