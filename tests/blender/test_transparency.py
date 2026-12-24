@@ -360,18 +360,40 @@ class HairNextToACape(TransparencyCase):
         self.test_both_stay_transparent()
 
     def test_the_colour_of_the_hair_does_not_get_darker(self):
-        # Blender multiplies a colour by its alpha when only the Color output is used, unless
-        # the image is set to Channel Packed
+        # Blender multiplies a colour by its alpha when only the Color output is used. The
+        # opacity sheet has the alpha now, so the colour sheet does without
         self.pack()
         node = texture(self.hair.material_slots[0].material, "D")
         self.assertFalse(node.outputs["Alpha"].is_linked)
-        self.assertEqual(node.image.alpha_mode, "CHANNEL_PACKED")
+        self.assertColour(shown(self.hair, node, *CLEAR), (120, 60, 20, 255))
         self.revert()
         self.item("Cape").exclude = True
         self.pack()
         node = texture(self.hair.material_slots[0].material, "D")
         self.assertTrue(node.outputs["Alpha"].is_linked)
-        self.assertEqual(node.image.alpha_mode, "STRAIGHT")
+        self.assertColour(shown(self.hair, node, *CLEAR), (120, 60, 20, 0))
+
+    def test_it_is_not_transparent_twice_next_to_a_mix_with_the_colour_texture(self):
+        # the atlas material is a copy of the Leaf: its Mix Shader reads the base colour's alpha,
+        # and the opacity sheet of the Cape goes to the Alpha input
+        leaf = self.hair.material_slots[0].material.copy()
+        leaf.name, nt = "Leaf", leaf.node_tree
+        shader, mix = bsdf(leaf), nt.nodes.new("ShaderNodeMixShader")
+        nt.links.remove(shader.inputs["Alpha"].links[0])
+        nt.links.new(texture(leaf, "D").outputs["Alpha"], mix.inputs[0])
+        nt.links.new(nt.nodes.new("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[1])
+        nt.links.new(shader.outputs[0], mix.inputs[2])
+        nt.links.new(mix.outputs[0], next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL").inputs[0])
+        add_texture(leaf, self.image("Leaf_N", (128, 128, 255), "Non-Color"))        # the most maps
+        add_texture(leaf, self.image("Leaf_ORM", (255, 128, 0), "Non-Color"))
+        plane("Leaf", leaf, x=4)
+        self.plan()
+        for it in self.state.items:
+            it.set_name = "Both"
+        self.assertEqual(bpy.ops.om3d.atlas_pack(), {"FINISHED"})
+        atlas = self.hair.material_slots[0].material
+        self.assertTransparent(self.hair)
+        self.assertEqual(shown(self.hair, texture(atlas, "D"), *CLEAR)[3], 1.0)
 
     def test_a_card_forced_opaque_stays_solid(self):
         self.plan()

@@ -772,15 +772,6 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
     return mat
 
 
-def _keep_colour(mat, image):
-    """image: the base colour sheet of a set that has an opacity sheet too, or None when no tile
-    has its transparency in the colour. Blender darkens the colour of an image by its alpha when
-    only its Color output is used. Those tiles didn't have that before, so it is switched off."""
-    if image is not None and not any(n.type == "TEX_IMAGE" and n.image == image and n.outputs["Alpha"].is_linked
-                                     for n in mat.node_tree.nodes):
-        image.alpha_mode = "CHANNEL_PACKED"
-
-
 def _emission_strengths(members, key):
     """(Emission Strength of a set, {item name: factor for its tile}). An atlas material has
     one strength: the highest in the set. The tiles of the other materials are dimmed, so each
@@ -870,10 +861,12 @@ def _source_node(it, found, mtype, types):
     return (maps.base_alpha_node(it.material, found, types) if it.masked else None), True
 
 
-def _placement(it, node, mtype, from_alpha, light=1.0):
+def _placement(it, node, mtype, from_alpha, light=1.0, opacity_sheet=False):
     """One plan item's source texture, loaded now, and where its tile goes. Without a texture
     (node is None) the tile has one colour: the value the material has for this map.
-    light: how much of its light an emission map gives (_emission_strengths)."""
+    light: how much of its light an emission map gives (_emission_strengths).
+    opacity_sheet: the set has one. Transparency in a base colour is moved to it: kept here as
+    well, Blender would darken the colour by it, or make the tile transparent twice."""
     srgb = mtype.colorspace == "sRGB"
     if node is None:
         pixels, channels = np.array([[json.loads(it.flat)[mtype.key][0]]], np.float32), 3
@@ -881,6 +874,8 @@ def _placement(it, node, mtype, from_alpha, light=1.0):
         pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v), srgb)
         if from_alpha:
             pixels, channels = compose.alpha_as_grey(pixels), 3
+        elif opacity_sheet and mtype.socket == "BASE" and it.masked and it.op_in_base:
+            pixels[..., 3] = 1.0
     return compose.Placement(compose.dim(pixels, light, srgb), channels, it.tile, it.px, it.py)
 
 
@@ -939,6 +934,7 @@ def pack(context, progress=None):
         found = {it.name: effective_found(it, every[it.name], types) for it in members}
         roles = [k for k in order if any(k in f for f in found.values())]
         images = {}
+        opacity_sheet = any(types_by_key[k].socket == "ALPHA" for k in roles)
         strength = None         # of the atlas material, when its materials have to agree on one
         for key in roles:
             mt = types_by_key[key]
@@ -946,7 +942,7 @@ def pack(context, progress=None):
             if mt.socket == "EMISSION" and len(members) > 1:
                 strength, light = _emission_strengths(members, key)
             nodes = [(it, *_source_node(it, found[it.name], mt, types)) for it in members]
-            sources = (_placement(it, node, mt, from_alpha, light.get(it.name, 1.0))
+            sources = (_placement(it, node, mt, from_alpha, light.get(it.name, 1.0), opacity_sheet)
                        for it, node, from_alpha in nodes if node is not None or key in json.loads(it.flat))
             atlas, has_alpha = compose.sheet(size, mt.fill, sources, inset, mt.is_normal,
                                              keep_alpha=any(it.masked for it in members))
@@ -968,8 +964,6 @@ def pack(context, progress=None):
                              masked=any(it.masked for it in members), alpha_key=alpha_key)
         if strength is not None:
             _set_emission_strength(mat, strength)
-        if any(types_by_key[k].socket == "ALPHA" for k in roles):
-            _keep_colour(mat, images.get(alpha_key))
         record.tag_atlas_material(mat, sname)
         for it in members:
             new_mat[it.name] = mat
