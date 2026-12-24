@@ -2,7 +2,7 @@
 """Which image plays which role in a material, and what Scan notices about it."""
 import bpy
 
-from om3d_atlas import maps
+from om3d_atlas import maps, record
 from scenes import SceneCase, add_texture, bsdf, material, plane, texture
 
 GREY = (128, 128, 128)
@@ -76,6 +76,39 @@ class SeveralTexturesInOneInput(SceneCase):
         nt.links.new(sep.outputs[1], shader.inputs["Roughness"])
         nt.links.new(sep.outputs[2], shader.inputs["Metallic"])
         self.assertEqual(self.found(), {"D": "Paint.png", "ORM": "Body_ORM.png"})
+
+
+class TexturesAddedAfterAScan(SceneCase):
+    """Scan leaves a material without textures out. The artist didn't ask for that."""
+
+    def setUp(self):
+        super().setUp()
+        plane("Body", material("Body", D=self.image("Body_D", GREY)))
+        self.belt = plane("Belt", material("Belt"), x=2)
+        self.plan()
+        self.assertTrue(self.item("Belt").exclude)
+
+    def add_the_texture(self):
+        mat = self.belt.material_slots[0].material
+        mat.node_tree.links.new(add_texture(mat, self.image("Belt_D", GREY)).outputs[0],
+                                bsdf(mat).inputs["Base Color"])
+
+    def test_it_is_packed_from_then_on(self):
+        self.add_the_texture()
+        self.pack()
+        self.assertTrue(record.is_atlas_material(self.belt.material_slots[0].material))
+
+    def test_pack_does_not_go_on_without_it(self):
+        self.add_the_texture()
+        with self.assertRaisesRegex(RuntimeError, "Belt: no set"):
+            bpy.ops.om3d.atlas_pack()
+
+    def test_one_that_the_artist_left_out_stays_out(self):
+        self.add_the_texture()
+        self.plan()
+        self.item("Belt").exclude = True
+        self.plan()
+        self.assertTrue(self.item("Belt").exclude)
 
 
 class SeparateRoughness(SceneCase):

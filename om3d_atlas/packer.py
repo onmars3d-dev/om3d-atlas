@@ -173,7 +173,9 @@ def _other_colour_space(material, found, types):
 
 def _scan(context):
     state = context.scene.om3d_atlas
-    keep = {it.name: (it.set_name, it.exclude, it.override, it.op_mode, it.plan_tile, it.plan_kind) for it in state.items}
+    # one that had no textures was left out by the last scan, not by the artist
+    keep = {it.name: (it.set_name, it.exclude and bool(it.roles_raw), it.override, it.op_mode,
+                      it.plan_tile, it.plan_kind) for it in state.items}
     types = map_types(context)
     opacity = _opacity_keys(types)
     p = prefs(context)
