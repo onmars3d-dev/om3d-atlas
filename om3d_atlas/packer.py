@@ -127,11 +127,14 @@ def _uv_name_note(stats, wanted):
     Pack moves (the one on for render), or "". wanted: maps.uv_names()."""
     for s in stats:
         layers = s.obj.data.uv_layers
-        names = sorted(n for n in wanted if n in layers)
+        if not layers:
+            continue
+        on = density.source_uv(s.obj.data).name
+        names = sorted({n or on for n in wanted if not n or n in layers})
         if len(names) > 1:
             return f"reads UV maps {', '.join(names)} on {s.obj.name}, Pack can only move one"
-        if names and names[0] != density.source_uv(s.obj.data).name:
-            return (f"reads UV map '{names[0]}' but '{density.source_uv(s.obj.data).name}' is on for render "
+        if names and names[0] != on:
+            return (f"reads UV map '{names[0]}' but '{on}' is on for render "
                     f"on {s.obj.name}: click the camera icon on {names[0]}")
     return ""
 

@@ -253,19 +253,23 @@ def mapped(found):
 
 
 def uv_names(found):
-    """Names of the UV maps the packed textures ask for in a UV Map node. A texture without
-    one reads the UV map that is on for render."""
+    """Names of the UV maps the packed textures ask for in a UV Map node, and "" when one that
+    is wired up has no such node: it reads the UV map that is on for render."""
     out = set()
     for node in (n for f in found.values() for n in same_image(f)):
         links = node.inputs["Vector"].links
-        while links:
+        name, seen = "", set()
+        while links and links[0].from_node.name not in seen:
             n = links[0].from_node
-            if n.type == "UVMAP" and n.uv_map:
-                out.add(n.uv_map)
+            seen.add(n.name)                # nodes can be wired in a loop
+            if n.type == "UVMAP":
+                name = n.uv_map
             if n.type == "MAPPING":
                 links = n.inputs["Vector"].links
             else:
                 links = n.inputs[0].links if n.type == "REROUTE" else ()
+        if name or any(o.is_linked for o in node.outputs):
+            out.add(name)
     return out
 
 

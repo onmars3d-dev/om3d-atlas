@@ -3,7 +3,7 @@
 import bpy
 import numpy as np
 
-from scenes import BLUE, RED, SceneCase, flat, material, plane, shown, texture
+from scenes import BLUE, RED, SceneCase, add_texture, bsdf, flat, material, plane, shown, texture
 
 
 def uv_maps(mesh):
@@ -103,6 +103,36 @@ class NamedUvMap(SceneCase):
             with self.subTest(through=through):
                 self.read_with("Bake", through)
                 self.check_blocked()
+
+    def test_textures_that_read_different_maps_get_no_advice_to_switch(self):
+        # the colour reads whatever is on for render, the other texture always reads "Bake"
+        other = add_texture(self.mat, self.image("Body_N", (128, 128, 255), "Non-Color"), "N")
+        nt = self.mat.node_tree
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(other.outputs[0], nm.inputs["Color"])
+        nt.links.new(nm.outputs[0], bsdf(self.mat).inputs["Normal"])
+        out = nt.nodes.new("ShaderNodeUVMap")
+        out.uv_map = "Bake"
+        nt.links.new(out.outputs[0], other.inputs["Vector"])
+        self.plan()
+        said = " ".join(self.problems())
+        self.assertIn("Bake, Lightmap", said)
+        self.assertIn("can only move one", said)
+        self.assertNotIn("camera icon", said)       # that would change what the colour reads
+
+    def test_a_texture_that_nothing_uses_does_not_count(self):
+        self.read_with("Bake")
+        add_texture(self.mat, self.image("Body_N", (128, 128, 255), "Non-Color"))
+        self.check_blocked()
+
+    def test_nodes_wired_in_a_loop_do_not_hang_the_scan(self):
+        nt = self.mat.node_tree
+        a, b = (nt.nodes.new("ShaderNodeMapping") for _ in range(2))
+        nt.links.new(a.outputs[0], b.inputs["Vector"])
+        nt.links.new(b.outputs[0], a.inputs["Vector"])
+        nt.links.new(b.outputs[0], texture(self.mat, "D").inputs["Vector"])
+        self.plan()
+        self.assertEqual(self.problems(), [])
 
     def test_with_that_map_on_for_render_it_packs_with_the_right_colour(self):
         self.read_with("Bake")
