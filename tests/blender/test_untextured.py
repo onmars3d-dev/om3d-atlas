@@ -70,6 +70,27 @@ class UntexturedValues(SceneCase):
         self.pack()
         self.assertColour(self.tile("ORM"), (255, 128, 255))    # Fill for what can't be read
 
+    def test_a_normal_map_node_without_a_texture_gives_no_warning(self):
+        # Blender's FBX import puts one with strength 0 on every material that has no normal map
+        self.wall()
+        nt = self.bolt.node_tree
+        node = next(n for n in nt.nodes if n.type == "NORMAL_MAP")
+        picture = texture(self.bolt, "N")
+        picture.image = self.image("Bolt_D", (128, 128, 128))
+        nt.links.remove(node.inputs["Color"].links[0])
+        nt.links.new(picture.outputs[0], bsdf(self.bolt).inputs["Base Color"])
+        for strength in (0.0, 1.0):
+            node.inputs["Strength"].default_value = strength
+            self.plan()
+            self.assertEqual(self.item("Bolt").roles, "D")
+            self.assertEqual([w for w in self.warnings() if "Normal" in w], [], strength)
+        self.pack()
+        self.assertColour(self.tile("N"), FLAT_NORMAL)
+        self.revert()
+        node.inputs["Color"].default_value = (0.8, 0.5, 0.9, 1)     # leans to one side: Pack can't read that
+        self.plan()
+        self.assertTrue(any("Bolt: Normal comes from nodes" in w for w in self.warnings()), self.warnings())
+
     def test_values_that_differ_and_have_no_texture_in_the_set_give_a_warning(self):
         self.wall()
         self.plan()

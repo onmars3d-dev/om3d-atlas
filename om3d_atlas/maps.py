@@ -247,6 +247,15 @@ def unplugged(material, found):
     return [k for k, node in found.items() if not any(n.name in reached for n in same_image(node))]
 
 
+def _no_normal_map(node):
+    """True for a Normal Map node that changes nothing. Blender's FBX import puts one, with
+    strength 0, on every material that has no normal map."""
+    if node.type != "NORMAL_MAP" or any(s.is_linked for s in node.inputs):
+        return False
+    strength, colour = (node.inputs[n].default_value for n in ("Strength", "Color"))
+    return strength == 0 or all(abs(c - flat) < 0.01 for c, flat in zip(colour, (0.5, 0.5, 1.0)))
+
+
 def flat_value(material, mtype):
     """What a material without a texture for this map shows there: ([r, g, b, a] as written
     in the atlas, source). source is "" for a value set on the Principled node, "nodes" when
@@ -263,6 +272,8 @@ def flat_value(material, mtype):
     if linked:
         fed = [n.type for s in linked for n in _upstream_nodes(s)]
         source = "image" if "TEX_IMAGE" in fed else "nodes"
+        if mtype.socket == "NORMAL" and _no_normal_map(linked[0].links[0].from_node):
+            source = ""
     fill = list(mtype.fill)
     if mtype.socket == "ORM":
         rough, metal = (fill[1 + i] if s.is_linked else s.default_value for i, s in enumerate(socks))
