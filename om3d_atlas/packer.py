@@ -7,7 +7,7 @@ import re
 import bpy
 import numpy as np
 
-from . import compose, density, imaging, maps, planner, record
+from . import compose, density, imaging, layout as atlas_layout, maps, planner, record
 
 ATLAS_UV = record.ATLAS_UV
 ATLAS_UV_PREV = "AtlasUV_prev"
@@ -719,7 +719,8 @@ def revert(context, files="MOVE"):
 # Files Pack will write (for the overwrite check)
 # --------------------------------------------------------------------------
 
-def planned_files(context):
+def planned_files(context, with_layout=not bpy.app.background):
+    """Paths of the textures and the layout image (which Pack can't draw in the background)."""
     state = context.scene.om3d_atlas
     out_dir = _output_dir(state)
     ext = EXT[state.file_format]
@@ -733,6 +734,8 @@ def planned_files(context):
         for key in order:
             if key in roles:
                 out.append(os.path.join(out_dir, texture_name(context, state, sname, key) + ext))
+    if sets and with_layout and atlas_layout.image_path(state):
+        out.append(atlas_layout.image_path(state))
     return out
 
 

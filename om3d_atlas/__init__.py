@@ -391,7 +391,7 @@ class OM3D_OT_atlas_pack(bpy.types.Operator):
                 return wm.invoke_confirm(self, event)
         try:
             return wm.invoke_confirm(self, event, title="Pack Atlases",
-                                     message=f"Write {len(files)} textures", confirm_text="Pack")
+                                     message=f"Write {len(files)} files", confirm_text="Pack")
         except TypeError:
             return wm.invoke_confirm(self, event)
 
@@ -424,6 +424,22 @@ class OM3D_OT_atlas_layout_image(bpy.types.Operator):
     bl_description = ("Draw the current plan (sheets, tiles, size, px/cm, low tiles in red) to "
                       "<Prefix>_Layout.png in the output folder and show it in an Image Editor")
     bl_options = {"REGISTER"}
+
+    def invoke(self, context, event):
+        """Ask before replacing a file that neither Pack nor this button wrote."""
+        state = context.scene.om3d_atlas
+        path = atlas_layout.image_path(state)
+        ours = {os.path.normcase(os.path.abspath(p))
+                for p in [state.layout_path, *record.files(context.scene)] if p}
+        if not os.path.exists(path) or os.path.normcase(os.path.abspath(path)) in ours:
+            return self.execute(context)
+        wm = context.window_manager
+        try:
+            return wm.invoke_confirm(self, event, title="Overwrite Image?",
+                                     message=f"{os.path.basename(path)} already exists in {os.path.dirname(path)}",
+                                     confirm_text="Overwrite", icon="WARNING")
+        except TypeError:      # Blender < 4.1: no custom text
+            return wm.invoke_confirm(self, event)
 
     def execute(self, context):
         if bpy.app.background:

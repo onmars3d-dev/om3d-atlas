@@ -45,6 +45,13 @@ def image_name(state):
     return f"{prefix}_Layout" if prefix else "Atlas_Layout"
 
 
+def image_path(state):
+    """Where render() saves the picture, or "" while the .blend has no folder yet."""
+    if not bpy.data.filepath and state.output_dir.startswith("//"):
+        return ""
+    return os.path.join(bpy.path.abspath(state.output_dir), image_name(state) + ".png")
+
+
 def render(context):
     """Render the current plan. Returns the Image, or None (background / nothing planned)."""
     if bpy.app.background:
@@ -119,16 +126,13 @@ def render(context):
     img = bpy.data.images.new(name, W, H)
     img.pixels.foreach_set(px.ravel())
     record.tag_layout_image(img)
-    folder = bpy.path.abspath(state.output_dir)
-    if bpy.data.filepath or not state.output_dir.startswith("//"):
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, name + ".png")
+    path = image_path(state)
+    if path:                       # unsaved .blend: keep the image in memory only
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         img.filepath_raw = path
         img.file_format = "PNG"
         img.save()
-        state.layout_path = path
-    else:
-        state.layout_path = ""     # unsaved .blend: keep the image in memory only
+    state.layout_path = path
     return img
 
 

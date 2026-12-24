@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pack must never take over or overwrite something the artist made."""
+import os
+from types import SimpleNamespace
+
 import bpy
 
-from scenes import BLUE, GREEN, RED, SceneCase, material, plane, shown, texture
+import om3d_atlas
+from om3d_atlas import packer, record
+from scenes import (BLUE, GREEN, RED, Context, SceneCase, flat, material, plane, shown, texture,
+                    write_png)
 
 
 class ImageWithTheAtlasName(SceneCase):
@@ -42,3 +48,46 @@ class ImageWithTheAtlasName(SceneCase):
             self.revert("DELETE")
         self.pack()
         self.assertEqual([i.name for i in bpy.data.images if i.name.startswith("T_")], ["T_Knight_Main_D"])
+
+
+class LayoutImageOnDisk(SceneCase):
+    """The artist's own Knight_Layout.png sits in the output folder."""
+
+    def setUp(self):
+        super().setUp()
+        plane("Body", material("Body", D=self.image("Body_D", RED)))
+        self.plan()
+        self.own = write_png(os.path.join(self.out, "Knight_Layout.png"), flat(GREEN))
+
+    def press_layout_image(self):
+        """Press the button. Returns the questions it asked. (Drawing needs a window, so in
+        the background it stops after that.)"""
+        context = Context()
+        button = SimpleNamespace(report=lambda *a: None, execute=lambda c: {"FINISHED"})
+        om3d_atlas.OM3D_OT_atlas_layout_image.invoke(button, context, None)
+        return context.asked
+
+    def test_the_pack_question_counts_it(self):
+        planned = packer.planned_files(bpy.context, with_layout=True)
+        self.assertIn(os.path.normpath(self.own), [os.path.normpath(p) for p in planned])
+
+    def test_nothing_planned_means_no_layout_file(self):
+        self.item("Body").exclude = True
+        self.assertEqual(packer.planned_files(bpy.context, with_layout=True), [])
+
+    def test_the_layout_button_asks_before_replacing_it(self):
+        asked = self.press_layout_image()
+        self.assertEqual(len(asked), 1)
+        self.assertIn("Knight_Layout.png", asked[0]["message"])
+
+    def test_the_layout_button_does_not_ask_about_its_own_file(self):
+        self.state.layout_path = self.own
+        self.assertEqual(self.press_layout_image(), [])
+
+    def test_the_layout_button_does_not_ask_about_a_file_pack_wrote(self):
+        record.file_written(bpy.context.scene, self.own)
+        self.assertEqual(self.press_layout_image(), [])
+
+    def test_the_layout_button_does_not_ask_when_there_is_no_file(self):
+        os.remove(self.own)
+        self.assertEqual(self.press_layout_image(), [])
