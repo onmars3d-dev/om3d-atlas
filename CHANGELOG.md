@@ -58,7 +58,7 @@
 - The Revert dialog says that Ctrl+Z brings the packed scene back without its files, and to Pack again instead.
 - New Collection field in step 1: Atlas then scans, packs, previews and isolates only the objects in that collection and the ones inside it. Leave it empty to work on the whole scene, as before.
 - Scan is faster on heavy meshes: a mesh with a million faces takes about half a second instead of three or four. Pack, Revert and the Opacity setting scan too, so they no longer make Blender wait either. Changing Opacity doesn't read the textures again. Densities and tiles stay the same.
-- Pack needs much less memory: about 3 GB for an 8K texture instead of 8, and 1 GB for a 4K one instead of 2. The pixels are the same.
+- Pack needs much less memory: about 3 GB for an 8K texture instead of 8, and 1 GB for a 4K one instead of 2. When the source is 16-bit, an 8K texture needs about 5 GB. The pixels are the same.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).

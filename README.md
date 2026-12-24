@@ -42,12 +42,13 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 - Materials in one set can have different Emission Strengths. The set gets the highest one, and the emission tiles of the others are dimmed to match.
 - `AtlasUV` becomes UV channel 0, and the original UV stays on channel 1. Shared mesh data is processed once. UVs that span more than one 0-1 tile, or a missing UV map, block the pack and name the object. A material sitting in a single other tile (UDIM-style) is moved back to 0-1, and UDIM texture sets are read tile by tile. An existing `AtlasUV` map is kept as `AtlasUV_prev`.
 - Opaque sets never carry alpha. Original materials get a fake user while packed so Revert survives a save and reopen.
-- Objects store their original materials, and Revert restores materials, removes AtlasUV and moves the files the last Pack wrote into a `_reverted` folder, deletes them or keeps them, as you choose in the Revert dialog (only files unchanged since Pack are touched). The dialog starts on Keep when the .blend was saved under another name since Pack, because the older file may still use the textures. To undo a Pack use Revert, not Ctrl+Z: undo can't take back the files. Work in Object Mode. The tool never saves the .blend. The .blend must be saved before packing, because the output folder is relative to it.
+- Objects store their original materials, and Revert restores materials, removes AtlasUV and moves the files the last Pack wrote into a `_reverted` folder, deletes them or keeps them, as you choose in the Revert dialog (only files unchanged since Pack are touched). The dialog starts on Keep when the .blend was saved under another name since Pack, because the older file may still use the textures. To undo a Pack use Revert, not Ctrl+Z: undo can't take back the files. Work in Object Mode. The tool never saves the .blend. Save the .blend before you pack when Output starts with `//`, because that folder is relative to the file.
 
 ## Known limits
 
 - No 2:1 sheets (e.g. 4096x2048) for half-empty sets yet.
 - Tint mask RGB packing and group hints for Auto Plan are planned, not built.
+- The atlas is always 8-bit. 16-bit and float textures can be packed, and step 5 says so.
 - Map types are copied as they are, with no channel repacking. Separate Roughness and Metallic textures are not packed: every object in the set would get the ones of a single material. Step 5 warns about it. Combine them into one ORM texture first.
 - Join packed objects on a copy of the scene. Revert can't give the parts of a joined mesh their own materials back: every face gets those of the first object.
 
