@@ -175,6 +175,54 @@ class SlotsChangedWhilePacked(SceneCase):
         self.revert()
         self.assertEqual([self.look(o) for o in (self.obj, twin)], before)
 
+    def atlas_materials(self):
+        return [m.name for m in bpy.data.materials if m.name.startswith("M_")]
+
+    def test_slots_that_hold_their_material_on_the_object(self):
+        """The mesh has a material under such a slot, and the object one under the others. Blender
+        moves them along, and they must not keep the atlas material."""
+        self.revert()
+        self.obj.material_slots[0].link = "OBJECT"
+        self.obj.material_slots[0].material = self.mats[0]
+        before = slots(self.obj)
+        self.assertEqual(before[0], ("Arm", "OBJECT"))
+        for direction, index in (("DOWN", 0), ("UP", 2)):
+            with self.subTest(direction=direction):
+                self.pack()
+                active(self.obj)
+                self.obj.active_material_index = index
+                bpy.ops.object.material_slot_move(direction=direction)
+                self.revert()
+                self.assertEqual((slots(self.obj), faces(self.obj)), (before, ["Arm", "Buckle", "Cloak"]))
+                self.assertEqual(self.atlas_materials(), [])
+        self.pack()
+        active(self.obj)
+        self.obj.active_material_index = 0
+        bpy.ops.object.material_slot_move(direction="DOWN")
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.separate(type="LOOSE")         # the pieces lose the switch, but not the material
+        bpy.ops.object.mode_set(mode="OBJECT")
+        self.revert()
+        self.assertEqual([slots(o) for o in bpy.data.objects], [before] * 3)
+        self.assertEqual(self.atlas_materials(), [])
+
+    def test_a_user_that_blender_counts_twice(self):
+        """Separate by Material counts a material that is on the object once too often."""
+        self.revert()
+        self.obj.material_slots[0].link = "OBJECT"
+        self.obj.material_slots[0].material = self.mats[0]
+        self.pack()
+        active(self.obj)
+        for _ in range(2):
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            bpy.ops.mesh.separate(type="MATERIAL")
+            bpy.ops.object.mode_set(mode="OBJECT")
+        self.revert()
+        self.assertEqual(sorted(faces(o)[0] for o in bpy.data.objects), ["Arm", "Buckle", "Cloak"])
+        self.assertEqual(self.atlas_materials(), [])
+
     def test_packed_with_a_build_that_did_not_mark_the_faces(self):
         self.revert()
         self.pack()

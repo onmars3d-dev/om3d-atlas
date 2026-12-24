@@ -100,3 +100,52 @@ class OpenInAnImageEditor(SceneCase):
         self.revert("DELETE")
         layout.save(bpy.context, np.ones((8, 8, 4), np.float32))
         self.assertEqual(record.files(), [])
+
+
+class DeletedWhilePacked(SceneCase):
+    """Blender keeps the mesh of a deleted object until the file is closed. The same goes for the
+    mesh of an object that was joined to another. They must not keep the atlas in use."""
+
+    def setUp(self):
+        super().setUp()
+        self.body, self.boot = (plane(n, material(n, D=self.image(n + "_D", c)), x=x)
+                                for n, c, x in (("Body", RED, 0), ("Boot", GREEN, 2)))
+        self.pack()
+
+    def select(self, *objs):
+        for o in bpy.context.view_layer.objects:
+            o.select_set(o in objs)
+        bpy.context.view_layer.objects.active = objs[0]
+
+    def check_that_revert_takes_everything(self):
+        self.assertTrue([me for me in bpy.data.meshes if not me.users])
+        self.revert("MOVE")
+        self.assertEqual([m.name for m in bpy.data.materials if m.name.startswith("M_")], [])
+        self.assertEqual(os.listdir(self.out), ["_reverted"])
+        self.pack()
+
+    def test_an_object_that_was_deleted(self):
+        self.select(self.boot)
+        bpy.ops.object.delete()
+        self.check_that_revert_takes_everything()
+
+    def test_an_object_that_was_joined_to_another(self):
+        self.select(self.body, self.boot)
+        bpy.ops.object.join()
+        self.check_that_revert_takes_everything()
+
+    def test_the_mesh_itself_is_put_back(self):
+        mesh = self.boot.data
+        self.select(self.boot)
+        bpy.ops.object.delete()
+        self.revert()
+        boot = bpy.data.objects.new("Boot", mesh)
+        self.assertEqual(boot.material_slots[0].material.name, "Boot")
+        self.assertEqual([l.name for l in mesh.uv_layers], ["UVMap"])
+
+    def test_after_deleting_all_of_them_the_next_pack_can_use_the_names(self):
+        self.select(self.body, self.boot)
+        bpy.ops.object.delete()
+        plane("Hat", material("Hat", D=self.image("Hat_D", GREEN)))
+        self.pack()
+        self.assertEqual(sorted(os.listdir(self.out)), ["T_Knight_Main_D.tga"])

@@ -261,7 +261,11 @@ def _restore_slots(data, objs):
     for obj in objs:
         mats = original_materials(obj) + added
         if marked:
-            for s, link in zip(obj.material_slots, obj[_SLOTS]["links"]):
+            links = obj[_SLOTS]["links"].ljust(len(mats), "D")
+            for s, link in zip(obj.material_slots, links):
+                s.link = "OBJECT"
+                if is_atlas_material(s.material):       # Separate can leave it here, out of sight
+                    s.material = None
                 s.link = "OBJECT" if link == "O" else "DATA"
         for s, mat in zip(obj.material_slots, mats):
             if marked or mat is not None:
@@ -276,7 +280,7 @@ def _restore_faces(mesh, obj):
     was, now = original_materials(obj), [s.material for s in obj.material_slots]
     numbers = list(mesh[_NUMBERS])
     own = {i: m for i, m in enumerate(now) if not is_atlas_material(m)}
-    new = [i for i, m in own.items() if i >= len(was) or (was[i] is None and m not in was)]
+    new = [i for i, m in own.items() if m is not None and (i >= len(was) or (was[i] is None and m not in was))]
     slots = list(was)
 
     def slot_of(mat, i):
@@ -316,6 +320,9 @@ def _restore_faces(mesh, obj):
             mesh.materials.pop()
         mesh.polygons.foreach_set("material_index", np.where(right, index, to))
         mesh.update_tag()
+    for i, mat in enumerate(mesh.materials):
+        if is_atlas_material(mat):              # it can be out of sight, under a material on the object
+            mesh.materials[i] = slots[i]
     return slots[len(was):]
 
 
@@ -352,6 +359,22 @@ def _restore_uv(mesh):
             del mesh[key]
 
 
+def _restore_unused(mesh):
+    """Put a mesh back that no packed object has any more: it was deleted, or joined to another one."""
+    for i, (mat, number) in enumerate(zip(mesh.materials, mesh.get(_NUMBERS, ()))):
+        if is_atlas_material(mat):
+            mesh.materials[i] = _member(number, [mat])
+    _restore_uv(mesh)
+
+
+def release_deleted():
+    """Blender keeps the mesh of a deleted object until the file is closed. Put those back, or
+    they keep the atlas material and its textures in use."""
+    for me in bpy.data.meshes:
+        if _SRC_UV in me and not me.users:
+            _restore_unused(me)
+
+
 def restore(files="MOVE"):
     """Undo everything the record knows about, across the whole file.
 
@@ -369,8 +392,13 @@ def restore(files="MOVE"):
         _restore_slots(data, sharing)
     meshes = [me for me in bpy.data.meshes if _SRC_UV in me]
     for me in meshes:
-        _restore_uv(me)
-    mats = [m for m in bpy.data.materials if _SET in m and not m.users]
+        if me in users:
+            _restore_uv(me)
+        else:
+            _restore_unused(me)
+    made = [m for m in bpy.data.materials if _SET in m]
+    used = used_by_data(made)           # m.users can be too high after Separate by Material
+    mats = [m for m in made if m not in used and not m.use_fake_user]
     for m in mats:
         bpy.data.materials.remove(m)
     for m in bpy.data.materials:
