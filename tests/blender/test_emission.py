@@ -95,3 +95,24 @@ class EmissionStrength(SceneCase):
         self.assertEqual([w for w in self.warnings() if "Emission Strength" in w], [])
         self.pack()
         self.assertTrue(strength(lamp.material_slots[0].material).is_linked)
+
+    def test_different_strengths_without_a_texture_give_a_warning(self):
+        # no texture means no emission sheet, so there is nothing to dim: all get one strength
+        self.glowing("Screen", 5.0, colour=(1, 1, 1))
+        lamp = self.glowing("Lamp", 1.0, x=2, colour=(1, 1, 1))
+        self.plan()
+        self.assertTrue(any("Emission differs" in w for w in self.warnings()), self.warnings())
+        strength(lamp.material_slots[0].material).default_value = 5.0
+        self.plan()
+        self.assertEqual([w for w in self.warnings() if "Emission" in w], [])
+        nt = lamp.material_slots[0].material.node_tree
+        wire = nt.links.new(nt.nodes.new("ShaderNodeTexNoise").outputs[0], strength(lamp.material_slots[0].material))
+        self.plan()
+        self.assertTrue(any("Emission differs" in w for w in self.warnings()), self.warnings())
+        nt.links.remove(wire)
+        for obj in ("Screen", "Lamp"):              # black gives no light, whatever the strength
+            mat = bpy.data.materials[obj]
+            bsdf(mat).inputs["Emission Color"].default_value = (0, 0, 0, 1)
+            strength(mat).default_value = len(obj)
+        self.plan()
+        self.assertEqual([w for w in self.warnings() if "Emission" in w], [])

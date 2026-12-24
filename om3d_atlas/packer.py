@@ -539,6 +539,11 @@ def _value_warnings(set_name, members, types):
                 out.append(f"Alpha without a texture is lost, comes out solid: {_names(solid)}")
         elif len(have) > 1:
             values = [v for v, source in have.values() if source != "image"]
+            if t.socket == "EMISSION":          # the light it gives, not only its colour
+                power = {it.name: maps.emission_strength(it.material) for it in members if it.material}
+                by_nodes += [n for n, (v, _source) in have.items() if power.get(n, 1.0) is None and any(v[:3])]
+                values = [[c * (power.get(n) or 1.0) for c in v[:3]] for n, (v, source) in have.items()
+                          if source != "image"]
             spread = max((max(c) - min(c) for c in zip(*values)), default=0.0)
             if by_nodes or spread > 0.02:
                 out.append(f"Set {set_name}: {label} differs and has no texture, "
