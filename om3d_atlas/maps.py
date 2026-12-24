@@ -6,6 +6,7 @@ fill colour, is-normal, shader socket). Discovery finds which image in a
 material plays which role: node tree first, filename suffix as fallback.
 """
 import os
+import re
 
 import bpy
 import numpy as np
@@ -288,6 +289,123 @@ def emission_strength(material):
     if sock is None:
         return 1.0
     return None if sock.is_linked else sock.default_value
+
+
+# What setups() says about a map that is plugged in the usual way
+USUAL = {
+    "BASE": ["BASE", "Color"],
+    "ORM": ["ShaderNodeSeparateColor", "Green", "ORM", "Color", "ShaderNodeSeparateColor", "Blue", "ORM", "Color"],
+    "NORMAL": ["ShaderNodeNormalMap", "Normal", 1.0, "NORMAL", "Color"],
+    "ALPHA": ["ALPHA", "Color"],
+    "EMISSION": ["EMISSION", "Color"],
+}
+# Inputs of the Principled node that go together: while the first one is 0, the others do nothing
+LAYERS = ("Subsurface", "Specular", "Anisotropic", "Transmission", "Coat", "Sheen", "Thin Film")
+_ANY_NODE = {p.identifier for p in bpy.types.Node.bl_rna.properties} | {"uv_map"}      # Pack sets the UV map
+
+
+def _values(value):
+    """The value of a socket or a setting as a list."""
+    return list(value) if hasattr(value, "__len__") and not isinstance(value, str) else [value]
+
+
+def _settings(node):
+    """What is set on a node itself, next to its inputs, as far as it isn't the default."""
+    out = []
+    for p in node.bl_rna.properties:
+        value = None if p.identifier in _ANY_NODE else getattr(node, p.identifier)
+        if p.type in {"BOOLEAN", "INT", "FLOAT", "STRING", "ENUM"} and value not in (None, p.default):
+            out += [p.identifier, *_values(value)]
+        elif isinstance(value, bpy.types.ID):       # .001 is most likely the same group, appended again
+            out.append(re.sub(r"\.\d{3}$", "", value.name))
+        elif isinstance(value, bpy.types.ColorRamp):
+            out += [value.color_mode, value.interpolation]
+            out += [x for e in value.elements for x in (e.position, *e.color)]
+        elif isinstance(value, bpy.types.CurveMapping):
+            out += [x for c in value.curves for point in c.points for x in point.location]
+    if node.type in {"VALUE", "RGB"}:       # these two keep theirs on the output
+        out += _values(node.outputs[0].default_value)
+    return out
+
+
+def _describe(socket, words, shader):
+    """What feeds a socket, as one flat list of words and numbers: every node with its settings and
+    values. The same wiring gives the same list. None when a texture that isn't packed is part of
+    it, which has a warning of its own.
+    words: {(image, output): what to call it} for the packed textures. shader: a node to leave closed."""
+    out, seen, todo = [], {}, [socket]
+    while todo:
+        sock = todo.pop()
+        if not sock.is_linked:
+            out += _values(getattr(sock, "default_value", ""))
+            continue
+        node, output = sock.links[0].from_node, sock.links[0].from_socket
+        if node == shader:
+            out.append("shader")
+        elif node.type == "TEX_IMAGE" and node.image:
+            if (node.image, output.name) not in words:
+                return None
+            out += words[node.image, output.name]
+        elif node.name in seen:
+            out += [seen[node.name], output.identifier]     # it feeds two inputs, or itself
+        else:
+            seen[node.name] = f"#{len(seen)}"
+            through = [l.from_socket for l in node.internal_links if l.to_socket == output] if node.mute else []
+            if node.type != "REROUTE" and not through:
+                out += [node.bl_idname, output.identifier, *_settings(node)]
+            todo += through or [s for s in reversed(node.inputs) if s.enabled]
+    return out
+
+
+def setups(material, shown, types):
+    """{part: description} of how a material is set up around its textures: the nodes between a
+    texture and the shader, the other inputs of the shader, the way to the output, the settings of
+    the material. A description is a list, see _describe. All materials of a set get these from a
+    single one, the material the atlas material is copied from.
+    shown: {key: image node} of the maps that are packed and plugged in."""
+    out, bsdf = _output(material.node_tree), _principled(material.node_tree)
+    inputs = {s.name: s for s in bsdf.inputs if s.enabled} if bsdf else {}
+    words = {(shown[t.key].image, output): [t.socket if t.socket in SOCKETS else t.key, output]
+             for t in types if t.key in shown for output in ("Color", "Alpha")}
+    # Pack puts all transparency in one place, whether it came from an opacity map or from a texture's alpha
+    in_alpha = {k: USUAL["ALPHA"] if k[1] == "Alpha" or word[0] == "ALPHA" else word for k, word in words.items()}
+
+    def told(sockets, words=words):
+        lists = [_describe(s, words, bsdf) for s in sockets]
+        return None if None in lists else sum(lists, [])
+
+    parts = {}
+    for t in types:
+        socks = [inputs[n] for n in SOCKETS.get(t.socket, ()) if n in inputs]
+        if any(s.is_linked for s in socks):
+            parts[LABELS[t.socket]] = told(socks, in_alpha if t.socket == "ALPHA" else words)
+    layers = {}
+    elsewhere = {n for names in SOCKETS.values() for n in names} | {"Emission Strength"}
+    for name, sock in inputs.items():
+        if name not in elsewhere:
+            layer = next((x for x in LAYERS if name.startswith(x)), "Anisotropic" if name == "Tangent" else name)
+            layers.setdefault(layer, []).append(sock)
+    for layer, socks in layers.items():
+        if layer not in LAYERS or socks[0].is_linked or socks[0].default_value:
+            parts[layer] = told(socks)
+    for s in out.inputs if out else ():
+        if s.is_linked:
+            parts["Shader" if s.name == "Surface" else s.name] = told([s])
+    if see_through(material, shown):
+        parts["Shader"] = None              # has a warning of its own
+    parts["Backface Culling"] = [material.use_backface_culling]
+    parts["Render Method"] = [material.surface_render_method]
+    return parts
+
+
+def alike(a, b):
+    """Whether two descriptions look the same. Small differences in a value don't count, such as an
+    IOR of 1.45, the default in older Blender versions, next to one of 1.5."""
+    def same(x, y):
+        if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+            return abs(x - y) <= max(0.01, 0.05 * max(abs(x), abs(y)))
+        return x == y
+    return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
 
 
 def same_image(node):

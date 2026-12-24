@@ -292,6 +292,8 @@ def _scan(context):
         if op_node is None and alpha_node is None and by_texture:
             warn.append("Alpha comes from a texture packed as another map, comes out solid")
         it.warn = " | ".join(warn)
+        shown = {k: n for k, n in eff.items() if k not in loose}
+        it.setup = json.dumps(maps.setups(m, shown, types)) if found else ""
         it.lost = json.dumps(maps.ways_out(m, rest))
         it.see_through = maps.see_through(m, found) if op_node is None else ""
         it.uv_error = bool(out or no_uv or udim_err or other_uv or no_data)
@@ -505,6 +507,7 @@ def warnings(context):
     for name, members in by_set.items():
         if len(members) > 1:
             out += _lost_warnings(name, members, types)
+            out += _setup_warnings(name, members, types)
         out += _transparent_warnings(name, members)
         out += _value_warnings(name, members, types)
     return out + _modifier_warnings(context, by_set)
@@ -537,6 +540,51 @@ def _lost_warnings(set_name, members, types):
     return [f"Set {set_name} will look wrong: {what}"]
 
 
+def _setup_warnings(set_name, members, types):
+    """Nodes and settings around the textures that aren't the same on all materials of a set
+    (maps.setups). All get those of the template."""
+    top = _template(members)
+    parts = {it.name: json.loads(it.setup or "{}") for it in members}
+    by_label = {maps.LABELS[t.socket]: t for t in types if t.socket in maps.LABELS}
+
+    def shows(it, t):
+        """Whether a material has its own texture for this map; for transparency any texture will do."""
+        return it.masked if t.socket == "ALPHA" else t.key in _plugged_in([it])
+    # an opacity sheet is plugged in the usual way when the template read its transparency elsewhere
+    sheet = any(it.masked and not it.op_in_base for it in members)
+    out, others, labels = [], [], []
+    for it in members:
+        differ, lost = [], []
+        for label in dict.fromkeys([*parts[top.name], *parts[it.name]]):
+            t = by_label.get(label)
+            usual = maps.USUAL[t.socket] if t else []
+            has, gets = (parts[i.name].get(label, usual) for i in (it, top))
+            kept = True
+            if t is not None:
+                if not any(shows(i, t) for i in members):
+                    continue            # no texture in this set: see _value_warnings
+                if not shows(it, t):    # its tile has one colour, which goes through the nodes too
+                    value, source = json.loads(it.flat).get(t.key, (None, "none"))
+                    if (source or (t.socket == "EMISSION" and not any(value[:3]))
+                            or (t.socket == "NORMAL" and "ShaderNodeBump" not in (gets or ()))):
+                        continue
+                    has = usual
+                kept = shows(top, t) and not (t.socket == "ALPHA" and top.op_in_base and sheet)
+                if not kept:
+                    gets = usual
+            if has is not None and gets is not None and not maps.alike(has, gets):
+                (differ if kept else lost).append(label)
+        if lost:
+            out.append(f"{it.name}: nodes and settings on {', '.join(lost)} are lost in this set")
+        if differ:
+            others.append(it.name)
+            labels += ["Shader"] if "Shader" in differ else differ
+    if others:
+        out.append(f"Set {set_name}: {', '.join(dict.fromkeys(labels))} set up differently on {_names(others)}, "
+                   f"all get what {top.name} has")
+    return out
+
+
 def _transparent_warnings(set_name, members):
     """Transparency made with a Transparent BSDF instead of the Alpha input. Pack doesn't read
     it: only what the template has is still there, and then every object in the set gets it."""
@@ -556,12 +604,14 @@ def _value_warnings(set_name, members, types):
     out = []
     plugged = _plugged_in(members)
     flats = {it.name: json.loads(it.flat or "{}") for it in members}
+    parts = {it.name: json.loads(it.setup or "{}") for it in members}
     for t in types:
         label = maps.LABELS.get(t.socket)
         have = {it.name: flats[it.name][t.key] for it in members if t.key in flats[it.name]
                 and (t.key not in plugged or t.key not in it.roles.split(","))}
         # a texture that isn't packed has its own warning
-        by_nodes = [n for n, (_value, source) in have.items() if source == "nodes"]
+        have = {n: (value, source) for n, (value, source) in have.items() if source != "image"}
+        by_nodes = [n for n, (_value, source) in have.items() if source]
         if t.key in plugged:
             out += [f"{n}: {label} comes from nodes, its tile gets the Fill colour" for n in by_nodes]
             for it in members:
@@ -577,14 +627,14 @@ def _value_warnings(set_name, members, types):
             if solid:
                 out.append(f"Alpha without a texture is lost, comes out solid: {_names(solid)}")
         elif len(have) > 1:
-            values = [v for v, source in have.values() if source != "image"]
+            power = dict.fromkeys(have, 1.0)
             if t.socket == "EMISSION":          # the light it gives, not only its colour
-                power = {it.name: maps.emission_strength(it.material) for it in members if it.material}
-                by_nodes += [n for n, (v, _source) in have.items() if power.get(n, 1.0) is None and any(v[:3])]
-                values = [[c * (power.get(n) or 1.0) for c in v[:3]] for n, (v, source) in have.items()
-                          if source != "image"]
+                power.update((it.name, maps.emission_strength(it.material)) for it in members if it.material)
+            values = [[c * (power[n] or 1.0) for c in v[:3]] for n, (v, source) in have.items() if not source]
+            wired = [[*(parts[n].get(label) or []), power[n]] for n in by_nodes]
             spread = max((max(c) - min(c) for c in zip(*values)), default=0.0)
-            if by_nodes or spread > 0.02:
+            if (spread > 0.02 or (wired and values) or not all(maps.alike(w, wired[0]) for w in wired)
+                    or any(power[n] is None and (source or any(v[:3])) for n, (v, source) in have.items())):
                 out.append(f"Set {set_name}: {label} differs and has no texture, "
                            f"all get the one of {_template(members).name}")
     return out

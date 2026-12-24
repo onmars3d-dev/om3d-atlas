@@ -34,7 +34,7 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 
 ## Output
 
-- Atlas materials are copies of the set member with the most maps, with images swapped to the atlas maps and every image and Normal Map node pointed at `AtlasUV`. Custom nodes and blend settings are kept, except Mapping nodes on the packed textures: those are dropped, and step 5 warns about it.
+- Atlas materials are copies of the set member with the most maps, with images swapped to the atlas maps and every image and Normal Map node pointed at `AtlasUV`. Custom nodes and blend settings are kept, except Mapping nodes on the packed textures: those are dropped, and step 5 warns about it. All materials in the set get those nodes and settings. When theirs are different, such as a tint on the texture or a Transmission of 1, step 5 names them. Give such a material a set of its own to keep its look.
 - Textures go to `//Textures/Atlas` as TGA by default (PNG optional), plus `<Prefix>_Layout.png`, a picture of the plan.
 - A material without a texture for a map gets a tile in its own values (Base Color, Roughness, Metallic, Emission, Alpha). A value that comes from nodes can't be read, so that tile gets the Fill colour from the preferences and step 5 warns about it.
 - Downsampling is 2x2 box averaging per halving, then bilinear. Normals are renormalized and keep their convention (DirectX stays DirectX). Alpha is kept when a source tile has it. In a set with an opacity map, transparency from a Base Color texture goes into that map instead.
