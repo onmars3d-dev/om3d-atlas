@@ -6,7 +6,7 @@ import addon_utils
 import bpy
 
 from om3d_atlas import maps
-from scenes import RED, SceneCase, add_texture, bsdf, flat, material, plane, shown, texture
+from scenes import RED, SceneCase, add_texture, bsdf, flat, material, plane, shown, texture, write_png
 
 CLEAR, SOLID = (0.25, 0.5), (0.75, 0.5)     # (u, v) on the two halves of a half-clear texture
 
@@ -124,3 +124,19 @@ class HairNextToACape(TransparencyCase):
             it.set_name = "Both"
         self.assertEqual(bpy.ops.om3d.atlas_pack(), {"FINISHED"})
         self.assertGreater(self.alpha(self.hair, CLEAR), 0.95)
+
+
+class EditedOpacityMap(TransparencyCase):
+    def test_a_map_that_was_edited_and_reloaded_is_read_again(self):
+        op = self.image("Leaf_OP", (255, 255, 255), "Non-Color")
+        leaf = plane("Leaf", material("Leaf", D=self.image("Leaf_D", RED), OP=op))
+        self.plan()
+        self.assertFalse(self.item("Leaf").masked)
+        pixels = flat((255, 255, 255))
+        pixels[:, :32] = 0
+        write_png(bpy.path.abspath(op.filepath), pixels)
+        op.reload()
+        bpy.ops.om3d.atlas_scan()
+        self.assertAlmostEqual(self.item("Leaf").op_transparent, 50.0, delta=1.0)
+        self.pack()
+        self.assertTransparent(leaf)

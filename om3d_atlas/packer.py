@@ -70,7 +70,7 @@ _op_cache = {}
 
 def transparent_fraction(image, tile=(0, 0), channel=0):
     """Share of pixels below 0.5 in an opacity map (R channel), or with channel=3 in the
-    alpha of a base colour map. Cached. For a UDIM image, reads the tile the material uses."""
+    alpha of a base colour map. Cached for the length of one scan. For a UDIM image, reads the tile the material uses."""
     key = (image.name, image.filepath, tuple(image.size),
            tuple(tile) if image.source == "TILED" else None, channel)
     if key not in _op_cache:
@@ -137,6 +137,7 @@ def _uv_name_note(stats, wanted):
 
 
 def _scan(context):
+    _op_cache.clear()           # a texture may have been edited since the last scan
     state = context.scene.om3d_atlas
     keep = {it.name: (it.set_name, it.exclude, it.override, it.op_mode, it.plan_tile, it.plan_kind) for it in state.items}
     types = map_types(context)

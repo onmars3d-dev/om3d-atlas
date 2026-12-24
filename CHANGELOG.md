@@ -25,6 +25,7 @@
 - New warnings in step 5 for values Pack can't carry over: one that comes from nodes instead of a texture, values that differ between the materials of a set where no material has a texture for them, and an Alpha value below 1.
 - Pack stops when a texture reads a UV map that isn't the one switched on for render, and says which camera icon to click. Before, it moved the render map and the texture landed in the wrong place.
 - A height texture on a Bump node is no longer packed as if it were a normal map, which turned smooth heights into hard steps. A normal map plugged in behind the Bump is now found. The height texture itself isn't packed, and step 5 says so.
+- Scan reads the opacity maps again every time. Before, a map you had edited and reloaded kept its old result until Blender was restarted, so a leaf could stay opaque.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).
