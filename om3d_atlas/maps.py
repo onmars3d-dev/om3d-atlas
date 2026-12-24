@@ -10,7 +10,7 @@ import os
 import bpy
 import numpy as np
 
-from . import compose
+from . import imaging
 
 # key, suffixes, colorspace, fill RGBA, is_normal, socket
 DEFAULT_TYPES = (
@@ -267,7 +267,7 @@ def flat_value(material, mtype):
         rgb = [0.0, 0.0, 0.0]
     value = np.array([[rgb + [1.0]]], np.float32)
     if mtype.colorspace == "sRGB":
-        value = compose.linear_to_srgb(value)
+        value = imaging.linear_to_srgb(value)
     return [float(x) for x in value[0, 0]], source
 
 

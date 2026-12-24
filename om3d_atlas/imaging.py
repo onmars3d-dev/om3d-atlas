@@ -8,6 +8,7 @@ Image.pixels.
 import os
 
 import bpy
+import mathutils
 import numpy as np
 
 from . import compose, record
@@ -18,6 +19,15 @@ def load(image):
     a = np.empty(w * h * 4, np.float32)
     image.pixels.foreach_get(a)
     return a.reshape(h, w, 4)
+
+
+def linear_to_srgb(a):
+    """Encode Blender's linear colours as sRGB, in place. They are Rec.709 unless the .blend has
+    another working space, such as ACEScg."""
+    to_rec709 = np.array([mathutils.Color(c).from_scene_linear_to_rec709_linear()[:] for c in np.eye(3)], np.float32)
+    if not np.allclose(to_rec709, np.eye(3), atol=1e-4):
+        a[..., :3] = a[..., :3] @ to_rec709
+    return compose.linear_to_srgb(a)
 
 
 def udim_number(tile):
@@ -104,7 +114,7 @@ def load_source(image, tile=(0, 0), as_srgb=False):
     if multiplied:
         compose.unpremultiply(a)
     if as_srgb and linear:
-        compose.linear_to_srgb(a)
+        linear_to_srgb(a)
     return a, channels
 
 
