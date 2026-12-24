@@ -419,7 +419,7 @@ class OM3D_OT_atlas_pack(bpy.types.Operator):
         state.last_report = msg
         try:
             if atlas_layout.render(context) is not None and state.layout_path:
-                record.file_written(context.scene, state.layout_path)
+                record.file_written(context.scene, state.layout_path, state.output_dir.startswith("//"))
         except Exception as exc:              # a preview image must never fail the pack
             self.report({"WARNING"}, f"Layout image skipped: {exc}")
         self.report({"INFO"}, msg)

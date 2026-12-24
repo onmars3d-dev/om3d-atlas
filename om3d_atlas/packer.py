@@ -743,6 +743,7 @@ def pack(context, progress=None):
     inset = state.inset
     ext = EXT[state.file_format]
     out_dir = _output_dir(state)
+    relative = state.output_dir.startswith("//")
 
     items = [it for it in state.items if not it.exclude]
     sets = {}
@@ -769,9 +770,9 @@ def pack(context, progress=None):
             name = texture_name(context, state, sname, key)
             path = os.path.join(out_dir, name + ext)
             images[key] = imaging.save(name, atlas, path, mt.colorspace, state.file_format, has_alpha,
-                                       relative=state.output_dir.startswith("//"))
+                                       relative=relative)
             written.append(path)
-            record.file_written(context.scene, path)
+            record.file_written(context.scene, path, relative)
             del atlas
             if progress:
                 progress(name)

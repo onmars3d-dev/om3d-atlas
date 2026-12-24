@@ -81,6 +81,40 @@ class MovedProject(ProjectCase):
         self.assertEqual(os.listdir(os.path.join(self.dir, "Shared")), [])
 
 
+    def test_revert_finds_a_shared_folder_after_the_blend_moved(self):
+        shared = os.path.join(self.dir, "Shared")
+        self.state.output_dir = shared
+        self.pack()
+        self.save(self.a, "knight.blend")
+        deeper = os.path.join(self.dir, "Work", "Knight")
+        os.makedirs(os.path.dirname(deeper))
+        os.rename(self.a, deeper)
+        self.open(deeper, "knight.blend")
+        self.assertEqual(record.files(bpy.context.scene), [os.path.join(shared, "T_Knight_Main_D.tga")])
+        self.revert("DELETE")
+        self.assertEqual(os.listdir(shared), [])
+
+    def test_a_folder_next_to_the_project_follows_it(self):
+        self.state.output_dir = "//../Textures"
+        self.pack()
+        self.save(self.a, "knight.blend")
+        moved = os.path.join(self.dir, "Moved")
+        os.makedirs(moved)
+        for name in ("ProjA", "Textures"):
+            os.rename(os.path.join(self.dir, name), os.path.join(moved, name))
+        self.open(moved, "ProjA", "knight.blend")
+        self.assertEqual(record.files(bpy.context.scene),
+                         [os.path.join(moved, "Textures", "T_Knight_Main_D.tga")])
+
+    def test_a_copy_packed_with_a_full_path_inside_the_project_takes_its_own(self):
+        self.state.output_dir = os.path.join(self.a, "Textures", "Atlas")
+        self.pack()
+        self.save(self.a, "knight.blend")
+        shutil.copytree(self.a, self.b)
+        self.open(self.b, "knight.blend")
+        self.assertEqual(record.files(bpy.context.scene), [self.atlas_file(self.b)])
+
+
 class SavedUnderAnotherName(ProjectCase):
     """What the Revert dialog starts on. Another .blend may still use the packed files."""
 

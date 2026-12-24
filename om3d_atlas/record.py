@@ -138,6 +138,12 @@ def _from_blend(path):
         return path
 
 
+def _in_project(path):
+    """True for a file in the .blend's folder or below it."""
+    folder = os.path.join(os.path.dirname(bpy.data.filepath), "")
+    return os.path.normcase(path).startswith(os.path.normcase(folder))
+
+
 def _full_path(path):
     return os.path.normpath(bpy.path.abspath(path))
 
@@ -146,9 +152,9 @@ def _ledger(scene):
     return ledger.Ledger.from_text(scene.get(_FILES), _full_path)
 
 
-def _store(scene, led):
+def _store(scene, led, relative):
     if led.files():
-        scene[_FILES] = led.to_text(_from_blend)
+        scene[_FILES] = led.to_text(lambda p: _from_blend(p) if relative or _in_project(p) else p)
     elif _FILES in scene:
         del scene[_FILES]
 
@@ -166,19 +172,20 @@ def other_blend(scene):
     was, now = scene.get(_BLEND), bpy.data.filepath
     if was is None or os.path.normcase(was) == os.path.normcase(now):
         return ""
-    folder = os.path.normcase(os.path.dirname(now)) + os.sep
     if ((not was or os.path.normcase(os.path.basename(was)) == os.path.normcase(os.path.basename(now)))
-            and all(os.path.normcase(p).startswith(folder) for p in files(scene))):
+            and all(_in_project(p) for p in files(scene))):
         return ""                       # the project folder was copied or moved, textures included
     return os.path.basename(was) or "a .blend that wasn't saved yet"
 
 
-def file_written(scene, path):
+def file_written(scene, path, relative=False):
     """Note a file Pack just wrote. Call straight after writing it, so a Pack that stops
-    halfway still knows its files."""
+    halfway still knows its files.
+    relative: Output starts with //, so the folder moves with the .blend even when it is
+    outside the project. Any other folder outside the project keeps its full path."""
     led = _ledger(scene)
     led.record(path)
-    _store(scene, led)
+    _store(scene, led, relative)
 
 
 def files(scene):
