@@ -90,3 +90,37 @@ class AlphaOutputOfASecondNode(TransparencyCase):
         obj = plane("Leaf", material("Leaf", D=self.image("Leaf_D", RED),
                                      OP=self.image("Leaf_OP", op, "Non-Color")))
         self.check(obj)
+
+
+class HairNextToACape(TransparencyCase):
+    """One masked set holds alpha stored in Base Color and a separate opacity map."""
+
+    def setUp(self):
+        super().setUp()
+        hair = material("Hair", D=self.image("Hair_D", half_clear((120, 60, 20))))
+        hair.node_tree.links.new(texture(hair, "D").outputs["Alpha"], bsdf(hair).inputs["Alpha"])
+        op = flat((255, 255, 255))
+        op[:, 32:] = 0          # the other half, so the two can't be mixed up
+        cape = material("Cape", D=self.image("Cape_D", RED), OP=self.image("Cape_OP", op, "Non-Color"))
+        self.hair, self.cape = plane("Hair", hair), plane("Cape", cape, x=2)
+
+    def test_both_stay_transparent(self):
+        self.pack()
+        self.assertEqual(self.item("Hair").set_name, self.item("Cape").set_name)
+        self.assertTransparent(self.hair)
+        self.assertLess(self.alpha(self.cape, SOLID), 0.05)
+        self.assertGreater(self.alpha(self.cape, CLEAR), 0.95)
+
+    def test_both_stay_transparent_when_the_alpha_comes_from_a_second_node(self):
+        mat = self.hair.material_slots[0].material
+        second = add_texture(mat, texture(mat, "D").image)
+        mat.node_tree.links.new(second.outputs["Alpha"], bsdf(mat).inputs["Alpha"])
+        self.test_both_stay_transparent()
+
+    def test_a_card_forced_opaque_stays_solid(self):
+        self.plan()
+        self.item("Hair").op_mode = "OPAQUE"
+        for it in self.state.items:
+            it.set_name = "Both"
+        self.assertEqual(bpy.ops.om3d.atlas_pack(), {"FINISHED"})
+        self.assertGreater(self.alpha(self.hair, CLEAR), 0.95)

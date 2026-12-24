@@ -631,11 +631,22 @@ def _k(n):
     return f"{n // 1024}K" if n >= 1024 and n % 1024 == 0 else str(n)
 
 
-def _placement(it, node, mtype):
+def _source_node(it, found, mtype, types):
+    """(image node that fills an item's tile in this map's sheet or None, True when the map
+    is in that image's alpha). Opacity can be in an opacity map or in the base colour's alpha."""
+    node = found.get(mtype.key)
+    if mtype.socket != "ALPHA":
+        return node, False
+    if node is not None:
+        return node, maps.opacity_channel(it.material, node) == 3
+    return (maps.base_alpha_node(it.material, found, types) if it.masked else None), True
+
+
+def _placement(it, node, mtype, from_alpha):
     """One plan item's source texture, loaded now, and where its tile goes."""
     pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v),
                                            mtype.colorspace == "sRGB")
-    if mtype.socket == "ALPHA" and maps.opacity_channel(it.material, node) == 3:
+    if from_alpha:
         pixels, channels = compose.alpha_as_grey(pixels), 3
     return compose.Placement(pixels, channels, it.tile, it.px, it.py)
 
@@ -672,8 +683,9 @@ def pack(context, progress=None):
         images = {}
         for key in roles:
             mt = types_by_key[key]
-            sources = (_placement(it, found[it.name][key], mt) for it in members
-                       if found[it.name].get(key) is not None)
+            nodes = [(it, *_source_node(it, found[it.name], mt, types)) for it in members]
+            sources = (_placement(it, node, mt, from_alpha) for it, node, from_alpha in nodes
+                       if node is not None)
             atlas, has_alpha = compose.sheet(size, mt.fill, sources, inset, mt.is_normal,
                                              keep_alpha=any(it.masked for it in members))
             name = texture_name(context, state, sname, key)
