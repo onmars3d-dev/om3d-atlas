@@ -106,11 +106,13 @@ def tag_atlas_image(image, name):
     image[_ATLAS_IMAGE] = name
 
 
-def atlas_image(name):
-    """The image an earlier Pack made for the texture *name*, or None. An image of the
-    artist's own that happens to have that name is never returned."""
+def atlas_image(name, path):
+    """The image an earlier Pack made for the texture *name* in the file *path*, or None. An
+    image of the artist's own that happens to have that name is never returned, and neither is
+    a copy of an atlas image that shows another file."""
     return next((i for i in bpy.data.images if i.get(_ATLAS_IMAGE) == name
-                 and i.library is None and i.packed_file is None), None)
+                 and i.library is None and i.packed_file is None
+                 and os.path.normcase(_full_path(i.filepath)) == os.path.normcase(_full_path(path))), None)
 
 
 def tag_layout_image(image):

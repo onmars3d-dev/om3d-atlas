@@ -142,7 +142,7 @@ def save(name, arr, path, colorspace, file_format, alpha=False, relative=False):
     size = arr.shape[0]
     if not alpha:
         arr[..., 3] = 1.0
-    img = record.atlas_image(name)
+    img = record.atlas_image(name, path)
     if img is not None and img.users == 0:
         bpy.data.images.remove(img)
         img = None

@@ -49,6 +49,23 @@ class ImageWithTheAtlasName(SceneCase):
         self.pack()
         self.assertEqual([i.name for i in bpy.data.images if i.name.startswith("T_")], ["T_Knight_Main_D"])
 
+    def test_a_copy_of_an_atlas_image_with_a_file_of_its_own_is_left_alone(self):
+        body = plane("Body", material("Body", D=self.image("Body_D", RED)))
+        self.pack()
+        own = texture(body.material_slots[0].material, "D").image.copy()
+        own.name = "My version"
+        own.filepath = write_png(os.path.join(self.dir, "src", "mine.png"), flat(GREEN))
+        path = own.filepath
+        wall_mat = material("Wall", D=own)
+        wall = plane("Wall", wall_mat, x=2)
+        self.revert("KEEP")
+        self.plan()
+        self.item("Wall").exclude = True
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(bpy.ops.om3d.atlas_pack(), {"FINISHED"})
+        self.assertEqual(own.filepath, path)
+        self.assertColour(shown(wall, texture(wall_mat, "D")), GREEN)
+
 
 class LayoutImageOnDisk(SceneCase):
     """The artist's own Knight_Layout.png sits in the output folder."""
