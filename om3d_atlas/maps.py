@@ -237,6 +237,15 @@ def ways_out(material, nodes):
     return {name: sorted(w) for name, w in sorted(ways.items())}
 
 
+def unplugged(material, found):
+    """Keys of the maps that were found by their file name only: their texture leads to neither the
+    material output nor the Principled node, so the material doesn't show it."""
+    nt = material.node_tree
+    ends = [n for n in (_output(nt), _principled(nt)) if n] if nt else []
+    reached = {n.name for end in ends for s in end.inputs for n in _upstream_nodes(s)}
+    return [k for k, node in found.items() if not any(n.name in reached for n in same_image(node))]
+
+
 def flat_value(material, mtype):
     """What a material without a texture for this map shows there: ([r, g, b, a] as written
     in the atlas, source). source is "" for a value set on the Principled node, "nodes" when

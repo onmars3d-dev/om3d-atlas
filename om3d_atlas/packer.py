@@ -231,7 +231,9 @@ def _scan(context):
             it.masked = False
         eff = effective_found(it, found, types)
         it.roles = ",".join(t.key for t in types if t.key in eff)
-        flat = {t.key: maps.flat_value(m, t) for t in types if t.key not in eff}
+        loose = maps.unplugged(m, eff)
+        it.loose = ",".join(loose)
+        flat = {t.key: maps.flat_value(m, t) for t in types if t.key not in eff or t.key in loose}
         it.flat = json.dumps({k: v for k, v in flat.items() if v})
         it.src_res = res
         td, obj = density.worst(st, res, state.include_hidden) if res else (None, "")
@@ -504,6 +506,12 @@ def _template(members):
     return max(members, key=lambda it: len(it.roles.split(",")) if it.roles else 0)
 
 
+def _plugged_in(members):
+    """Keys of the maps that at least one material of a set shows. The atlas material has only those
+    plugged in; a texture that was found by its file name alone is packed, but stays unplugged."""
+    return {r for it in members for r in it.roles.split(",") if r not in it.loose.split(",")}
+
+
 def _lost_warnings(set_name, members, types):
     """Textures that show in a material but aren't packed. The atlas material is a copy of the
     template, so every object gets those of the template, except in an input that a map of
@@ -512,7 +520,7 @@ def _lost_warnings(set_name, members, types):
     if not lost:
         return []
     top = _template(members)
-    new = {r for it in members for r in it.roles.split(",")} - set(top.roles.split(","))
+    new = _plugged_in(members) - _plugged_in([top])
     taken = {name for t in types if t.key in new for name in maps.SOCKETS.get(t.socket, ())}
     kept = [image for image, ways in lost.get(top.name, {}).items() if set(ways) - taken]
     what = (f"all its objects will use {_names(kept)}" if kept
@@ -537,14 +545,15 @@ def _transparent_warnings(set_name, members):
 def _value_warnings(set_name, members, types):
     """Values set on the materials themselves that Pack can't carry over to the atlas."""
     out = []
-    roles = {r for it in members for r in it.roles.split(",")}
+    plugged = _plugged_in(members)
     flats = {it.name: json.loads(it.flat or "{}") for it in members}
     for t in types:
         label = maps.LABELS.get(t.socket)
-        have = {n: f[t.key] for n, f in flats.items() if t.key in f}
+        have = {it.name: flats[it.name][t.key] for it in members if t.key in flats[it.name]
+                and (t.key not in plugged or t.key not in it.roles.split(","))}
         # a texture that isn't packed has its own warning
         by_nodes = [n for n, (_value, source) in have.items() if source == "nodes"]
-        if t.key in roles:
+        if t.key in plugged:
             out += [f"{n}: {label} comes from nodes, its tile gets the Fill colour" for n in by_nodes]
             if t.socket == "EMISSION" and len(members) > 1:
                 out += [f"{it.name}: Emission Strength comes from nodes, counted as 1" for it in members
@@ -673,10 +682,9 @@ def _output_dir(state):
     return bpy.path.abspath(state.output_dir)
 
 
-def _wire_missing(nt, node, mtype, uv_node):
-    """Connect a new atlas image node for a role the template lacks."""
+def _wire_missing(nt, node, mtype):
+    """Connect the atlas image node of a role the template lacks or doesn't have plugged in."""
     bsdf = maps._principled(nt)
-    nt.links.new(uv_node.outputs["UV"], node.inputs["Vector"])
     if bsdf is None:
         return
     if mtype.socket == "BASE":
@@ -716,10 +724,11 @@ def _ignore_opacity(nt, node, bsdf):
     nt.nodes.remove(node)
 
 
-def _make_material(name, template, found_template, images, types_by_key, masked=True, alpha_key=None,
+def _make_material(name, template, found_template, images, types_by_key, plugged, masked=True, alpha_key=None,
                    alone=False):
     """Copy *template*, swap its images for the atlas ones, drop maps the set
     doesn't have (an ignored opacity map), add maps the template lacks.
+    plugged: keys of the maps to plug in, see _plugged_in.
     alpha_key: the map whose alpha channel carries the set's transparency, if any.
     alone: no other material in the set, so the wiring for transparency is right as it is."""
     old = _own_material(name)
@@ -735,7 +744,8 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
     uv_node.uv_map = ATLAS_UV
     xs = [n.location.x for n in nt.nodes if n.type == "TEX_IMAGE"] or [0]
     uv_node.location = min(xs) - 300, 0
-    done = set()
+    own = {}                # map key: the template's node for it
+    loose = maps.unplugged(template, found_template)
     claimed = {n.name for n in found_template.values()}
     for key, src_node in found_template.items():
         # every node that shows this image, except one that stands for another map
@@ -756,17 +766,22 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
             if types_by_key[key].socket == "ALPHA":     # the atlas map has its opacity in the colour
                 for l in list(node.outputs["Alpha"].links):
                     nt.links.new(node.outputs["Color"], l.to_socket)
-            done.add(key)
+            own.setdefault(key, node)
     y = -900
     for key, img in images.items():
-        if key in done:
+        opacity = types_by_key[key].socket == "ALPHA"
+        node = own.get(key)
+        if node is None:
+            node = nt.nodes.new("ShaderNodeTexImage")
+            node.image = img
+            node.label = key
+            node.location = uv_node.location.x + 300, y
+            y -= 300
+            nt.links.new(uv_node.outputs["UV"], node.inputs["Vector"])
+        elif key not in loose or opacity:       # opacity that isn't plugged in: see below
             continue
-        node = nt.nodes.new("ShaderNodeTexImage")
-        node.image = img
-        node.label = key
-        node.location = uv_node.location.x + 300, y
-        y -= 300
-        _wire_missing(nt, node, types_by_key[key], uv_node)
+        if key in plugged or opacity:
+            _wire_missing(nt, node, types_by_key[key])
     for n in nt.nodes:
         if n.type == "NORMAL_MAP":
             n.uv_map = ATLAS_UV
@@ -787,7 +802,7 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
     if alone or bsdf is None or not nodes or bsdf.inputs["Alpha"].is_linked:
         return mat
     if sheet:
-        if not any(o.is_linked for n in nodes for o in n.outputs):
+        if sheet in loose:
             nt.links.new(nodes[0].outputs["Color"], bsdf.inputs["Alpha"])
     # not when a Mix Shader reads this alpha already: the tiles would be transparent twice
     elif maps.see_through(mat, {key: nodes[0]}) != "map":
@@ -803,7 +818,7 @@ def _emission_strengths(members, key):
     for it in members:
         strength = maps.emission_strength(it.material)
         own[it.name] = 1.0 if strength is None else strength
-        colour = json.loads(it.flat).get(key)
+        colour = None if key in it.roles.split(",") else json.loads(it.flat).get(key)
         if colour is None or any(colour[0][:3]):        # a texture, or a colour that isn't black
             lit.append(own[it.name])
     top = max(lit, default=0.0)
@@ -956,13 +971,14 @@ def pack(context, progress=None):
         every = {it.name: maps.discover(it.material, types)[0] for it in members}
         found = {it.name: effective_found(it, every[it.name], types) for it in members}
         roles = [k for k in order if any(k in f for f in found.values())]
+        plugged = _plugged_in(members)
         images = {}
         opacity_sheet = any(types_by_key[k].socket == "ALPHA" for k in roles)
         strength = None         # of the atlas material, when its materials have to agree on one
         for key in roles:
             mt = types_by_key[key]
             light = {}
-            if mt.socket == "EMISSION" and len(members) > 1:
+            if mt.socket == "EMISSION" and len(members) > 1 and key in plugged:
                 strength, light = _emission_strengths(members, key)
             nodes = [(it, *_source_node(it, found[it.name], mt, types)) for it in members]
             sources = (_placement(it, node, mt, from_alpha, light.get(it.name, 1.0), opacity_sheet)
@@ -983,7 +999,7 @@ def pack(context, progress=None):
         alpha_key = None
         if any(it.masked and it.op_in_base for it in members):
             alpha_key = next((k for k in roles if types_by_key[k].socket == "BASE"), None)
-        mat = _make_material(mname, template.material, every[template.name], images, types_by_key,
+        mat = _make_material(mname, template.material, every[template.name], images, types_by_key, plugged,
                              masked=any(it.masked for it in members), alpha_key=alpha_key,
                              alone=len(members) == 1)
         if strength is not None:

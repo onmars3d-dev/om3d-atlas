@@ -248,7 +248,8 @@ class OM3D_AT_Item(bpy.types.PropertyGroup):
     op_transparent: bpy.props.FloatProperty(default=-1)
     op_in_base: bpy.props.BoolProperty()    # transparency comes from the base colour's alpha
     warn: bpy.props.StringProperty()        # what Pack will leave behind, " | " separated
-    flat: bpy.props.StringProperty()        # JSON: values for the maps it has no texture for (maps.flat_value)
+    loose: bpy.props.StringProperty()       # those of its maps that aren't plugged in (maps.unplugged)
+    flat: bpy.props.StringProperty()        # JSON: values for the maps it shows no texture for (maps.flat_value)
     lost: bpy.props.StringProperty()        # JSON: textures that show but aren't packed (maps.ways_out)
     see_through: bpy.props.StringProperty()     # by a Transparent BSDF, which isn't packed (maps.see_through)
     op_note: bpy.props.StringProperty()
