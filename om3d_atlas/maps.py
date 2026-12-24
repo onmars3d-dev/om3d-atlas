@@ -271,6 +271,16 @@ def flat_value(material, mtype):
     return [float(x) for x in value[0, 0]], source
 
 
+def emission_strength(material):
+    """Emission Strength of the Principled node, or None when other nodes make it. 1 for a
+    material without such a node: its emission texture is then taken as it is."""
+    bsdf = _principled(material.node_tree) if material.node_tree else None
+    sock = bsdf.inputs.get("Emission Strength") if bsdf else None
+    if sock is None:
+        return 1.0
+    return None if sock.is_linked else sock.default_value
+
+
 def same_image(node):
     """The image nodes in *node*'s material that show the same image, *node* first."""
     return [node] + [n for n in node.id_data.nodes

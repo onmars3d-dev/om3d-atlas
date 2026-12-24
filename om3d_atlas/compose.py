@@ -91,6 +91,23 @@ def linear_to_srgb(a):
     return a
 
 
+def srgb_to_linear(a):
+    """The other way round, in place: the light an sRGB colour stands for."""
+    rgb = a[..., :3]
+    a[..., :3] = np.where(rgb <= 0.04045, rgb / 12.92, np.power((rgb + 0.055) / 1.055, 2.4))
+    return a
+
+
+def dim(a, factor, srgb):
+    """The same texture giving *factor* times the light, in place. srgb: its colours are encoded."""
+    if factor == 1.0:
+        return a
+    if srgb:
+        a = srgb_to_linear(a)
+    a[..., :3] *= factor
+    return linear_to_srgb(a) if srgb else a
+
+
 def unpremultiply(a):
     """Undo a colour that was multiplied by its alpha, in place. Where alpha is 0 it stays."""
     alpha = a[..., 3:4]

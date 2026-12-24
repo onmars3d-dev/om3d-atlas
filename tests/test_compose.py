@@ -221,6 +221,34 @@ class LinearToSrgb(unittest.TestCase):
         np.testing.assert_allclose(compose.linear_to_srgb(a)[0, 0], [0.0, 1.0, 1.0, 1.0], atol=1e-5)
 
 
+class SrgbToLinear(unittest.TestCase):
+    def test_it_undoes_the_encoding_and_leaves_alpha_alone(self):
+        a = np.repeat(np.linspace(0, 1, 101, dtype=np.float32)[None, :, None], 4, axis=2)
+        out = compose.srgb_to_linear(a.copy())
+        self.assertAlmostEqual(float(out[0, 50, 0]), 0.2140, places=3)
+        np.testing.assert_allclose(out[..., 3], a[..., 3])
+        np.testing.assert_allclose(compose.linear_to_srgb(out), a, atol=1e-5)
+
+
+class Dim(unittest.TestCase):
+    """A texture that has to give less light because its set has one, higher, strength."""
+
+    def test_an_srgb_texture_is_dimmed_in_linear_light(self):
+        a = np.array([[[0.9, 0.5, 0.0, 0.3]]], np.float32)
+        light = compose.srgb_to_linear(a.copy())
+        out = compose.srgb_to_linear(compose.dim(a.copy(), 0.25, True))
+        np.testing.assert_allclose(out[..., :3], light[..., :3] * 0.25, atol=1e-5)
+        np.testing.assert_allclose(out[..., 3], 0.3)
+
+    def test_a_linear_texture_is_just_multiplied(self):
+        a = np.array([[[0.8, 0.4, 0.0, 0.3]]], np.float32)
+        np.testing.assert_allclose(compose.dim(a, 0.25, False), [[[0.2, 0.1, 0.0, 0.3]]], atol=1e-6)
+
+    def test_a_factor_of_1_changes_nothing_at_all(self):
+        a = numbered(16)
+        np.testing.assert_array_equal(compose.dim(a.copy(), 1.0, True), a)
+
+
 class Unpremultiply(unittest.TestCase):
     def test_colour_is_divided_by_alpha_where_there_is_any(self):
         a = np.array([[[0.4, 0.3, 0.2, 0.5], [0.8, 0.6, 0.4, 1.0], [0.1, 0.1, 0.1, 0.0]]], np.float32)

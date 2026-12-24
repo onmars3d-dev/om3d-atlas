@@ -529,6 +529,9 @@ def _value_warnings(set_name, members, types):
         by_nodes = [n for n, (_value, source) in have.items() if source == "nodes"]
         if t.key in roles:
             out += [f"{n}: {label} comes from nodes, its tile gets the Fill colour" for n in by_nodes]
+            if t.socket == "EMISSION" and len(members) > 1:
+                out += [f"{it.name}: Emission Strength comes from nodes, counted as 1" for it in members
+                        if it.material and maps.emission_strength(it.material) is None]
         elif t.socket == "ALPHA":
             solid = [it.name for it in members if not it.masked and it.name in have
                      and (it.name in by_nodes or have[it.name][0][0] < 1.0)]
@@ -660,10 +663,7 @@ def _wire_missing(nt, node, mtype, uv_node):
         nt.links.new(node.outputs["Color"], bsdf.inputs["Alpha"])
     elif mtype.socket == "EMISSION":
         sock = bsdf.inputs.get("Emission Color") or bsdf.inputs.get("Emission")
-        nt.links.new(node.outputs["Color"], sock)
-        st = bsdf.inputs.get("Emission Strength")
-        if st is not None and st.default_value == 0:
-            st.default_value = 1.0
+        nt.links.new(node.outputs["Color"], sock)       # pack() sets the strength
     elif mtype.socket == "ORM":
         sep = nt.nodes.new("ShaderNodeSeparateColor")
         sep.location = node.location.x + 300, node.location.y
@@ -762,6 +762,30 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
     return mat
 
 
+def _emission_strengths(members, key):
+    """(Emission Strength of a set, {item name: factor for its tile}). An atlas material has
+    one strength: the highest in the set. The tiles of the other materials are dimmed, so each
+    gives the light it gave. A strength made by nodes can't be read and counts as 1."""
+    own, lit = {}, []
+    for it in members:
+        strength = maps.emission_strength(it.material)
+        own[it.name] = 1.0 if strength is None else strength
+        colour = json.loads(it.flat).get(key)
+        if colour is None or any(colour[0][:3]):        # a texture, or a colour that isn't black
+            lit.append(own[it.name])
+    top = max(lit, default=0.0)
+    return top, {n: min(s / top, 1.0) if top else 1.0 for n, s in own.items()}
+
+
+def _set_emission_strength(mat, value):
+    bsdf = maps._principled(mat.node_tree)
+    sock = bsdf.inputs.get("Emission Strength") if bsdf else None
+    if sock is not None:
+        for l in list(sock.links):
+            mat.node_tree.links.remove(l)
+        sock.default_value = value
+
+
 def _loop_material_index(mesh):
     """Material slot of every loop (vectorised)."""
     n = len(mesh.polygons)
@@ -827,19 +851,18 @@ def _source_node(it, found, mtype, types):
     return (maps.base_alpha_node(it.material, found, types) if it.masked else None), True
 
 
-def _placement(it, node, mtype, from_alpha):
-    """One plan item's source texture, loaded now, and where its tile goes."""
-    pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v),
-                                           mtype.colorspace == "sRGB")
-    if from_alpha:
-        pixels, channels = compose.alpha_as_grey(pixels), 3
-    return compose.Placement(pixels, channels, it.tile, it.px, it.py)
-
-
-def _flat_placement(it, key):
-    """A tile in one colour: the value a material without this texture has for the map."""
-    value, _source = json.loads(it.flat)[key]
-    return compose.Placement(np.array([[value]], np.float32), 3, it.tile, it.px, it.py)
+def _placement(it, node, mtype, from_alpha, light=1.0):
+    """One plan item's source texture, loaded now, and where its tile goes. Without a texture
+    (node is None) the tile has one colour: the value the material has for this map.
+    light: how much of its light an emission map gives (_emission_strengths)."""
+    srgb = mtype.colorspace == "sRGB"
+    if node is None:
+        pixels, channels = np.array([[json.loads(it.flat)[mtype.key][0]]], np.float32), 3
+    else:
+        pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v), srgb)
+        if from_alpha:
+            pixels, channels = compose.alpha_as_grey(pixels), 3
+    return compose.Placement(compose.dim(pixels, light, srgb), channels, it.tile, it.px, it.py)
 
 
 class Blocked(RuntimeError):
@@ -897,10 +920,14 @@ def pack(context, progress=None):
         found = {it.name: effective_found(it, every[it.name], types) for it in members}
         roles = [k for k in order if any(k in f for f in found.values())]
         images = {}
+        strength = None         # of the atlas material, when its materials have to agree on one
         for key in roles:
             mt = types_by_key[key]
+            light = {}
+            if mt.socket == "EMISSION" and len(members) > 1:
+                strength, light = _emission_strengths(members, key)
             nodes = [(it, *_source_node(it, found[it.name], mt, types)) for it in members]
-            sources = (_placement(it, node, mt, from_alpha) if node is not None else _flat_placement(it, key)
+            sources = (_placement(it, node, mt, from_alpha, light.get(it.name, 1.0))
                        for it, node, from_alpha in nodes if node is not None or key in json.loads(it.flat))
             atlas, has_alpha = compose.sheet(size, mt.fill, sources, inset, mt.is_normal,
                                              keep_alpha=any(it.masked for it in members))
@@ -920,6 +947,8 @@ def pack(context, progress=None):
             alpha_key = next((k for k in roles if types_by_key[k].socket == "BASE"), None)
         mat = _make_material(mname, template.material, every[template.name], images, types_by_key,
                              masked=any(it.masked for it in members), alpha_key=alpha_key)
+        if strength is not None:
+            _set_emission_strength(mat, strength)
         record.tag_atlas_material(mat, sname)
         for it in members:
             new_mat[it.name] = mat
