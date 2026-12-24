@@ -19,8 +19,10 @@ from . import ledger
 ATLAS_UV = "AtlasUV"
 
 _SLOTS = "om3d_atlas_orig"         # object: {"count": n, "<slot index>": material}
-_SRC_UV = "om3d_atlas_src_uv"      # mesh: name of the UV layer that was active before Pack
+_SRC_UV = "om3d_atlas_src_uv"      # mesh: name of the UV layer that was on for render before Pack
 _RENAMED = "om3d_atlas_renamed"    # mesh: a layer already called AtlasUV was renamed to this
+_EDIT_UV = "om3d_atlas_edit_uv"    # mesh: name of the UV layer that was shown in the UV editor
+_CLONE_UV = "om3d_atlas_clone_uv"  # mesh: name of the UV layer that was on for cloning
 _SET = "om3d_atlas_set"            # atlas material: set name
 _SOURCES = "om3d_atlas_sources"    # atlas material: comma list of the materials it replaced
 _IMAGES = "om3d_atlas_images"      # atlas material: comma list of its atlas images
@@ -78,11 +80,16 @@ def has_uv_note(mesh):
 
 
 def remember_uv(mesh, source_layer, renamed_layer=None):
-    """Note which UV layer the mesh used before Pack, and the new name of a layer that was
+    """Note which UV layers the mesh used before Pack, and the new name of a layer that was
     already called AtlasUV. Call before the mesh's UV layers are rebuilt."""
     mesh[_SRC_UV] = source_layer
     if renamed_layer:
         mesh[_RENAMED] = renamed_layer
+    active = mesh.uv_layers.active
+    mesh[_EDIT_UV] = active.name if active else source_layer
+    for l in mesh.uv_layers:
+        if l.active_clone:
+            mesh[_CLONE_UV] = l.name
 
 
 def tag_atlas_material(mat, set_name, sources, images):
@@ -229,20 +236,27 @@ def _restore_slots(obj):
 
 
 def _restore_uv(mesh):
-    src = mesh[_SRC_UV]
     if ATLAS_UV in mesh.uv_layers:
         mesh.uv_layers.remove(mesh.uv_layers[ATLAS_UV])
     prev = mesh.get(_RENAMED)
     if prev and prev in mesh.uv_layers:
         mesh.uv_layers[prev].name = ATLAS_UV
-        if src == prev:
-            src = ATLAS_UV
-    if _RENAMED in mesh:
-        del mesh[_RENAMED]
-    if src in mesh.uv_layers:
-        mesh.uv_layers.active = mesh.uv_layers[src]
-        mesh.uv_layers[src].active_render = True
-    del mesh[_SRC_UV]
+
+    def noted(key):
+        """The UV layer noted under *key*, or None when it is gone."""
+        name = mesh.get(key, "")
+        return mesh.uv_layers.get(ATLAS_UV if name and name == prev else name)
+    src, clone = noted(_SRC_UV), noted(_CLONE_UV)
+    edit = noted(_EDIT_UV) or src
+    if src:
+        src.active_render = True
+    if clone:
+        clone.active_clone = True
+    if edit:
+        mesh.uv_layers.active = edit
+    for key in (_SRC_UV, _RENAMED, _EDIT_UV, _CLONE_UV):
+        if key in mesh:
+            del mesh[key]
 
 
 def restore(files="MOVE"):

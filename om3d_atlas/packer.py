@@ -721,8 +721,13 @@ def _write_atlas_uv(mesh, slot_xform):
     for l in mesh.uv_layers:
         a = np.empty(len(l.data) * 2, np.float32)
         l.data.foreach_get("uv", a)
-        layers.append((l.name, a.reshape(-1, 2)))
-    src_uv = next(a for n, a in layers if n == src.name)
+        # Pinned UVs, read and written where Blender keeps them: setting pin_uv can crash 4.5
+        pinned, pins = mesh.attributes.get(f".pn.{l.name}"), None
+        if pinned is not None:
+            pins = np.empty(len(l.data), bool)
+            pinned.data.foreach_get("value", pins)
+        layers.append((l.name, a.reshape(-1, 2), pins))
+    src_uv = next(a for n, a, _pins in layers if n == src.name)
     new = compose.remap_uvs(src_uv, _loop_material_index(mesh), slot_xform)
     # noted before the layers are rebuilt, so Revert knows this mesh whatever happens next
     record.remember_uv(mesh, src.name, renamed)
@@ -730,9 +735,11 @@ def _write_atlas_uv(mesh, slot_xform):
         mesh.uv_layers.remove(mesh.uv_layers[0])
     first = mesh.uv_layers.new(name=ATLAS_UV)
     first.data.foreach_set("uv", new.ravel())
-    for n, a in layers:
+    for n, a, pins in layers:
         l = mesh.uv_layers.new(name=n)
         l.data.foreach_set("uv", a.ravel())
+        if pins is not None and pins.any():
+            mesh.attributes.new(f".pn.{n}", "BOOLEAN", "CORNER").data.foreach_set("value", pins)
     mesh.uv_layers.active = mesh.uv_layers[ATLAS_UV]
     mesh.uv_layers[ATLAS_UV].active_render = True
 

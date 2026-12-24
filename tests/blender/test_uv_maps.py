@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """UV maps: none may be lost by Pack and Revert, and the one the textures use is the one packed."""
+import bmesh
 import bpy
 import numpy as np
 
@@ -69,6 +70,65 @@ class ExistingAtlasUV(SceneCase):
         self.revert()
         self.assertEqual(uv_maps(me), before)
         self.assertEqual(list(uv_maps(me)), list(before))
+
+
+class UvEditorState(SceneCase):
+    """What the artist set up in the UV editor comes back with Revert."""
+
+    def setUp(self):
+        super().setUp()
+        self.body = plane("Body", material("Body", D=self.image("Body_D", RED)))
+        self.me = self.body.data
+        add_uv_map(self.me, "Second", 0.5)
+
+    def pins(self):
+        out = {}
+        for layer in self.me.uv_layers:
+            a = np.empty(len(layer.data), bool)
+            layer.data.foreach_get("pin_uv", a)
+            out[layer.name] = a.tolist()
+        return out
+
+    def maps_on(self):
+        """The maps that are active, on for render and on for cloning."""
+        return (self.me.uv_layers.active.name, [l.name for l in self.me.uv_layers if l.active_render],
+                [l.name for l in self.me.uv_layers if l.active_clone])
+
+    def test_pinned_uvs(self):
+        before = {"UVMap": [True, False, True, False], "Second": [False, True, False, False]}
+        bm = bmesh.new()
+        bm.from_mesh(self.me)
+        for name, pinned in before.items():
+            layer = bm.loops.layers.uv[name]
+            for loop, pin in zip(next(iter(bm.faces)).loops, pinned):
+                loop[layer].pin_uv = pin
+        bm.to_mesh(self.me)
+        bm.free()
+        self.assertEqual(self.pins(), before)
+        self.pack()
+        packed = self.pins()
+        self.assertEqual(packed.pop("AtlasUV"), [False] * 4)
+        self.assertEqual(packed, before)
+        self.revert()
+        self.assertEqual(self.pins(), before)
+
+    def check_round_trip(self):
+        before = self.maps_on()
+        self.pack()
+        self.assertEqual(self.maps_on()[:2], ("AtlasUV", ["AtlasUV"]))
+        self.revert()
+        self.assertEqual(self.maps_on(), before)
+
+    def test_the_map_you_were_editing_and_the_clone_map(self):
+        self.me.uv_layers.active = self.me.uv_layers["Second"]
+        self.me.uv_layers["Second"].active_clone = True
+        self.check_round_trip()
+
+    def test_a_map_called_atlasuv_that_you_were_editing(self):
+        self.me.uv_layers["Second"].name = "AtlasUV"
+        self.me.uv_layers.active = self.me.uv_layers["AtlasUV"]
+        self.me.uv_layers["AtlasUV"].active_clone = True
+        self.check_round_trip()
 
 
 class NamedUvMap(SceneCase):
