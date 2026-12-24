@@ -765,7 +765,9 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
         # a template that was opaque has no link for it
         bsdf = maps._principled(nt)
         node = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image == images[alpha_key]), None)
-        if bsdf is not None and node is not None and not bsdf.inputs["Alpha"].is_linked:
+        # nor when a Mix Shader reads this alpha already: the tiles would be transparent twice
+        if (bsdf is not None and node is not None and not bsdf.inputs["Alpha"].is_linked
+                and maps.see_through(mat, {alpha_key: node}) != "map"):
             nt.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
     return mat
 

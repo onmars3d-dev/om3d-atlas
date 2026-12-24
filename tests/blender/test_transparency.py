@@ -213,6 +213,20 @@ class TransparentBsdf(TransparencyCase):
         self.assertFalse(bsdf(atlas).inputs["Alpha"].is_linked)
         self.assertEqual(bsdf(atlas).inputs["Alpha"].default_value, 1.0)
 
+    def test_hair_next_to_a_mix_with_the_colour_texture_is_not_transparent_twice(self):
+        # the atlas material is a copy of the Leaf, whose Mix Shader reads the base colour's alpha
+        self.card("Leaf", factor=("D", "Alpha"), N=self.image("Leaf_N", (128, 128, 255), "Non-Color"))
+        hair = material("Hair", D=self.image("Hair_D", half_clear((120, 60, 20))))
+        hair.node_tree.links.new(texture(hair, "D").outputs["Alpha"], bsdf(hair).inputs["Alpha"])
+        hair = plane("Hair", hair, x=2)
+        self.plan()
+        for it in self.state.items:
+            it.set_name = "Both"
+        self.assertEqual(bpy.ops.om3d.atlas_pack(), {"FINISHED"})
+        atlas = hair.material_slots[0].material
+        self.assertLess(shown(hair, texture(atlas, "D"), *CLEAR)[3], 0.05)
+        self.assertFalse(bsdf(atlas).inputs["Alpha"].is_linked)
+
     def test_a_transparent_bsdf_that_does_not_reach_the_output_does_not_count(self):
         self.card(factor=("D", "Alpha"), wired=False)
         self.assertEqual(self.said(), [])
