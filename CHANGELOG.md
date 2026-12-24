@@ -15,7 +15,7 @@
 - Pack stops when it would write over a texture the scene uses, and names the file. This happens when a source texture already sits in the output folder under an atlas name, or when an atlas texture you kept from an earlier Pack is now used on another object. Before, the normal overwrite question let you destroy it.
 - The Pack button scans before it asks, so the overwrite question also counts maps you added since the last scan. Before, those files were replaced without being mentioned.
 - The atlas textures follow the project when you move, rename or copy its folder, as long as Output starts with `//`. Before, the atlas material kept looking in the old place and the textures were missing. Pack a scene again to give it the new paths.
-- Revert in a copied project moves or deletes the copy's own atlas files. Before, it took the original project's. The Delete choice now shows the folder too.
+- Revert in a copied project moves or deletes the copy's own atlas files. Before, it took the original project's. The Delete choice now shows the folder too. This needs a Pack with this version: if the project was packed with an older one, choose Keep when you revert in the copy, or the original loses its files.
 - A mesh with 8 UV maps blocks Pack even when one of them is called AtlasUV. Before, Pack failed halfway and one UV map was gone for good.
 - A mesh that already has both AtlasUV and AtlasUV_prev, from packing it more than once, keeps every UV map through Pack and Revert. Before, one was lost (Blender 5) or two swapped names (Blender 4.5).
 - Revert starts on Keep when the .blend was saved under another name since Pack, and names the older file. That file may still use the packed textures, and before, Revert moved them away by default.
