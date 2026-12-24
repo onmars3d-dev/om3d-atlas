@@ -245,6 +245,8 @@ def _scan(context):
         deep = sorted({n.image.name for n in found.values() if n.image.is_float})
         if deep:
             warn.append("16-bit or float texture, the atlas is written 8-bit: " + _names(deep))
+        if OP_KEY not in found and alpha_node is None and (flat.get(OP_KEY) or [0, ""])[1] == "image":
+            warn.append("Alpha comes from a texture packed as another map, comes out solid")
         it.warn = " | ".join(warn)
         it.lost = _names(sorted({n.image.name for n in maps.in_use(m, rest)}))
         it.uv_error = bool(out or no_uv or udim_err or other_uv or no_data)

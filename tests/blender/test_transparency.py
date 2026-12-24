@@ -92,6 +92,36 @@ class AlphaOutputOfASecondNode(TransparencyCase):
         self.check(obj)
 
 
+class AlphaInAnotherMap(TransparencyCase):
+    """Alpha reads the alpha channel of a texture that Pack uses for something else."""
+
+    def leaf(self, wired=True):
+        orm = self.image("Leaf_ORM", half_clear((255, 200, 0)), "Non-Color")
+        mat = material("Leaf", D=self.image("Leaf_D", RED), ORM=orm)
+        if wired:
+            mat.node_tree.links.new(texture(mat, "ORM").outputs["Alpha"], bsdf(mat).inputs["Alpha"])
+        plane("Leaf", mat)
+        self.plan()
+        return [w for w in self.warnings() if "solid" in w]
+
+    def test_it_gives_a_warning(self):
+        said = self.leaf()
+        self.assertEqual(len(said), 1, self.warnings())
+        self.assertIn("Leaf", said[0])
+
+    def test_no_warning_when_alpha_does_not_read_it(self):
+        self.assertEqual(self.leaf(wired=False), [])
+
+    def test_no_warning_for_an_opacity_map_or_base_colour_that_is_solid_anyway(self):
+        op = self.image("A_OP", (255, 255, 255), "Non-Color")
+        plane("A", material("A", D=self.image("A_D", RED), OP=op))
+        mat = material("B", D=self.image("B_D", (*RED, 255)))
+        mat.node_tree.links.new(texture(mat, "D").outputs["Alpha"], bsdf(mat).inputs["Alpha"])
+        plane("B", mat, x=2)
+        self.plan()
+        self.assertEqual([w for w in self.warnings() if "solid" in w], [])
+
+
 class HairNextToACape(TransparencyCase):
     """One masked set holds alpha stored in Base Color and a separate opacity map."""
 
