@@ -4,7 +4,7 @@ Blender extension that packs a character's texture sets into fewer atlases, with
 
 Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
-Blender 4.2 or newer (developed on 5.2).
+Blender 4.2 or newer (tested on 4.2, 4.5, 5.2 and 5.3).
 
 ## Install
 
