@@ -471,9 +471,7 @@ def problems(context):
     out += _same_name_materials(users, names)
     out += _shared_mesh_conflicts(users, names)
     # a change to linked data lasts until the file is closed, then it is gone
-    linked = sorted(o.name for objs in users.values() for o in objs
-                    if will_pack(o, names)
-                    and (o.library or o.data.library or o.override_library or o.data.override_library))
+    linked = sorted(o.name for objs in users.values() for o in objs if will_pack(o, names) and record.linked(o))
     if linked:
         out.append("Linked from another file (make it local, or leave its materials out): " + _names(linked))
     # Pack adds one UV map (AtlasUV) and keeps the others, one already called AtlasUV included.

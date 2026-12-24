@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pack in one scene, Revert in another. Revert puts the whole file back, so it must also
-deal with the files and the results of the scene that packed."""
+deal with the files and the results of the scene that packed. And packed objects from another file."""
 import os
 from types import SimpleNamespace
 
@@ -8,7 +8,7 @@ import bpy
 
 import om3d_atlas
 from om3d_atlas import record
-from scenes import RED, Context, Layout, SceneCase, draw_step, material, plane
+from scenes import GREEN, RED, Context, Layout, SceneCase, draw_step, material, plane
 
 
 class RevertFromAnotherScene(SceneCase):
@@ -101,3 +101,63 @@ class RevertFromAnotherScene(SceneCase):
         self.pack()
         self.revert("DELETE")
         self.assertEqual(os.listdir(self.out), ["T_Knight_Main_D.tga"])
+
+
+class LinkedFromAPackedFile(SceneCase):
+    """A packed character, linked into the .blend of a bigger scene. Its own file has the Revert
+    for it; here it must not get in the way of packing something else."""
+
+    def setUp(self):
+        super().setUp()
+        plane("Body", material("Body", D=self.image("Body_D", RED)))
+        self.pack()
+        path = os.path.join(self.dir, "knight.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        self.use_scene()
+        self.state.prefix = "Prop"
+        with bpy.data.libraries.load(path, link=True) as (_there, here):
+            here.objects = ["Body"]
+        self.body = here.objects[0]
+        self.crate = plane("Crate", material("Crate", D=self.image("Crate_D", GREEN)), x=2)
+
+    def look(self, obj):
+        return [s.material.name for s in obj.material_slots], [l.name for l in obj.data.uv_layers]
+
+    def check_the_crate(self):
+        self.plan()
+        self.assertEqual(len(self.problems()), 1, self.problems())
+        self.assertIn("Linked from another file", self.problems()[0])
+        self.item("M_Knight_Main").exclude = True
+        before = self.look(self.body)
+        self.pack()
+        self.assertEqual(record.packed_objects(), [self.crate])
+        bpy.ops.om3d.atlas_preview_colors()
+        bpy.ops.om3d.atlas_material_preview()
+        self.revert()
+        self.assertEqual(self.look(self.crate), (["Crate"], ["UVMap"]))
+        self.assertEqual(self.look(self.body), before)
+
+    def test_a_linked_object(self):
+        bpy.context.scene.collection.objects.link(self.body)
+        self.check_the_crate()
+
+    def test_a_library_override(self):
+        bpy.context.scene.collection.objects.link(self.body)
+        self.body = self.body.override_create(remap_local_usages=True)
+        self.assertIsNone(self.body.library)
+        self.check_the_crate()
+
+    def test_a_local_object_on_the_linked_mesh(self):
+        bpy.context.scene.collection.objects.link(self.body)
+        self.body = self.body.make_local()
+        self.assertIsNotNone(self.body.data.library)
+        self.check_the_crate()
+
+    def test_made_local_it_can_be_reverted_here(self):
+        bpy.context.scene.collection.objects.link(self.body)
+        self.body = self.body.make_local()
+        self.body.data.make_local()
+        self.assertEqual(record.packed_objects(), [self.body])
+        self.revert()
+        self.assertEqual(self.look(self.body), (["Body"], ["UVMap"]))

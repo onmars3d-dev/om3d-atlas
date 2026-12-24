@@ -42,9 +42,17 @@ _BLEND = "om3d_atlas_blend"        # scene: the .blend the last Pack ran in ("" 
 # What is packed
 # --------------------------------------------------------------------------
 
+def linked(obj):
+    """Whether an object or its mesh comes from another .blend, as a link or a library override.
+    What changes there is gone when this file closes."""
+    return bool(obj.library or obj.override_library or obj.data.library or obj.data.override_library)
+
+
 def packed_objects():
-    """Every object in the file that Pack changed and Revert hasn't put back yet."""
-    return [o for o in bpy.data.objects if _SLOTS in o]
+    """Every object in the file that Pack changed and Revert hasn't put back yet. Not one that
+    is linked from a packed .blend: that file has the Revert for it."""
+    packed = [o for o in bpy.data.objects if _SLOTS in o]
+    return [o for o in packed if not linked(o)] if bpy.data.libraries else packed
 
 
 def original_materials(obj):
@@ -388,7 +396,7 @@ def release():
     Blender keeps the mesh of a deleted object until the file is closed. Those are put back, or
     they keep the atlas material and its textures in use."""
     for me in bpy.data.meshes:
-        if _SRC_UV in me and not me.users:
+        if _SRC_UV in me and not me.users and me.library is None:
             _restore_unused(me)
     if not packed_objects():
         _forget_materials()
@@ -409,13 +417,13 @@ def restore(files="MOVE"):
         users.setdefault(o.data, []).append(o)
     for data, sharing in users.items():
         _restore_slots(data, sharing)
-    meshes = [me for me in bpy.data.meshes if _SRC_UV in me]
+    meshes = [me for me in bpy.data.meshes if _SRC_UV in me and not (me.library or me.override_library)]
     for me in meshes:
         if me in users:
             _restore_uv(me)
         else:
             _restore_unused(me)
-    made = [m for m in bpy.data.materials if _SET in m]
+    made = [m for m in bpy.data.materials if _SET in m and m.library is None]
     used = used_by_data(made)           # m.users can be too high after Separate by Material
     mats = [m for m in made if m not in used and not m.use_fake_user]
     for m in mats:
