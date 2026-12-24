@@ -570,7 +570,7 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
             box.label(text=f"... and {len(files) - 12} more")
         col.label(text="Files changed since Pack, or still used in this file, stay where they are")
         if self.file_action != "KEEP":
-            col.label(text="Ctrl+Z after this brings the packed scene back without its files. Pack again instead")
+            col.label(text="Ctrl+Z brings the packed scene back, not its files: Pack again instead")
 
     def execute(self, context):
         action = self.file_action
@@ -771,7 +771,7 @@ class OM3D_PT_atlas_1_scan(_AtlasStep, bpy.types.Panel):
         if not ok:
             return
         col = layout.column()
-        col.prop(state, "collection")
+        col.prop(state, "collection", text="", placeholder="Whole scene")
         col.operator("om3d.atlas_scan", icon="VIEWZOOM")
         col.prop(state, "include_hidden")
         if len(state.items):
