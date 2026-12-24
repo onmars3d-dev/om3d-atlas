@@ -242,12 +242,14 @@ class PlacedByMoreThanTheUvMap(SceneCase):
         plane("Belt", material("Belt", D=self.image("Belt_D", BLUE)), x=2)
 
     def wire(self, output, *kinds, to="D"):
-        """output -> a new node of each kind -> the texture."""
+        """output -> a new node of each kind -> the texture. A Mapping node gets a scale."""
         nt = self.mat.node_tree
         for kind in kinds:
             node = nt.nodes.new(kind)
             nt.links.new(output, node.inputs[0])
             output = node.outputs[0]
+            if kind == "ShaderNodeMapping":
+                node.inputs["Scale"].default_value = 2, 2, 2
         nt.links.new(output, texture(self.mat, to).inputs["Vector"])
 
     def coordinates(self, name):
@@ -277,6 +279,19 @@ class PlacedByMoreThanTheUvMap(SceneCase):
 
     def test_a_mapping_node_behind_a_reroute(self):
         self.wire(self.coordinates("UV"), "ShaderNodeMapping", "NodeReroute")
+        self.assertEqual(self.said(), ["Body: Mapping node is dropped on D"])
+
+    def test_a_mapping_node_that_does_nothing(self):
+        """Node Wrangler puts one on every texture set it adds."""
+        self.wire(self.coordinates("UV"), "ShaderNodeMapping")
+        node = next(n for n in self.mat.node_tree.nodes if n.type == "MAPPING")
+        scale = self.mat.node_tree.nodes.new("ShaderNodeValue")
+        for name, value, warned in (("Scale", (1, 1, 1), 0), ("Location", (0.5, 0, 0), 1), ("Location", (0, 0, 0), 0),
+                                    ("Rotation", (0, 0, 1), 1), ("Rotation", (0, 0, 0), 0)):
+            with self.subTest(name=name, value=value):
+                node.inputs[name].default_value = value
+                self.assertEqual(self.said(), ["Body: Mapping node is dropped on D"] * warned)
+        self.mat.node_tree.links.new(scale.outputs[0], node.inputs["Scale"])
         self.assertEqual(self.said(), ["Body: Mapping node is dropped on D"])
 
     def test_the_uv_map_itself_is_fine(self):

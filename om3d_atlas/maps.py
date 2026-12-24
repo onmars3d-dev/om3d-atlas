@@ -427,10 +427,17 @@ def same_image(node):
                      if n.type == "TEX_IMAGE" and n.image == node.image and n != node]
 
 
+def _maps_nothing(node):
+    """True for a Mapping node that passes the UVs on as they are, the way Node Wrangler adds one."""
+    vector, *moves = [s for s in node.inputs if s.enabled]
+    return (vector.is_linked and node.vector_type != "NORMAL" and not any(s.is_linked for s in moves)
+            and all(v == (s.name == "Scale") for s in moves for v in s.default_value))
+
+
 def _placement(node):
     """What places an image node's texture: (UV map, mapping, other).
-    UV map: the name in a UV Map or Attribute node, or "". mapping: whether there is a Mapping
-    node on the way. other: what places the texture apart from those, for a message, or ""."""
+    UV map: the name in a UV Map or Attribute node, or "". mapping: whether a Mapping node changes
+    it on the way. other: what places the texture apart from those, for a message, or ""."""
     name, mapping, other, seen = "", False, "", set()
     links = node.inputs["Vector"].links
     while links and links[0].from_node.name not in seen:
@@ -441,7 +448,7 @@ def _placement(node):
         if n.type == "REROUTE" or n.mute:
             continue
         if n.type == "MAPPING":
-            mapping = True
+            mapping = mapping or not _maps_nothing(n)
         elif n.type == "UVMAP":
             name = n.uv_map
         elif n.type == "ATTRIBUTE" and n.attribute_type == "GEOMETRY":
@@ -456,7 +463,7 @@ def _placement(node):
 
 
 def mapped(found):
-    """Keys of the maps whose texture goes through a Mapping node. Pack places every atlas
+    """Keys of the maps whose texture is moved by a Mapping node. Pack places every atlas
     texture with AtlasUV, so that Mapping is dropped."""
     return [key for key, node in found.items() if any(_placement(n)[1] for n in same_image(node))]
 
