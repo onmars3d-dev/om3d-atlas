@@ -158,6 +158,11 @@ class NamedUvMap(SceneCase):
             out = node.outputs[0]
         nt.links.new(out, texture(self.mat, "D").inputs["Vector"])
 
+    def read_with_attribute(self, name, kind="GEOMETRY"):
+        node = self.mat.node_tree.nodes.new("ShaderNodeAttribute")
+        node.attribute_type, node.attribute_name = kind, name
+        self.mat.node_tree.links.new(node.outputs["Vector"], texture(self.mat, "D").inputs["Vector"])
+
     def check_blocked(self):
         self.plan()
         said = " ".join(self.problems())
@@ -173,6 +178,17 @@ class NamedUvMap(SceneCase):
             with self.subTest(through=through):
                 self.read_with("Bake", through)
                 self.check_blocked()
+
+    def test_a_map_picked_with_an_attribute_node_blocks_too(self):
+        self.read_with_attribute("Bake")
+        self.check_blocked()
+
+    def test_an_attribute_node_that_reads_the_render_map_or_no_uv_map_is_fine(self):
+        for name, kind in (("Lightmap", "GEOMETRY"), ("Bake", "OBJECT"), ("weights", "GEOMETRY")):
+            with self.subTest(name=name, kind=kind):
+                self.read_with_attribute(name, kind)
+                self.plan()
+                self.assertEqual(self.problems(), [])
 
     def test_textures_that_read_different_maps_get_no_advice_to_switch(self):
         # the colour reads whatever is on for render, the other texture always reads "Bake"

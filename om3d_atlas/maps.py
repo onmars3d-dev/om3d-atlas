@@ -288,8 +288,8 @@ def mapped(found):
 
 
 def uv_names(found):
-    """Names of the UV maps the packed textures ask for in a UV Map node, and "" when one that
-    is wired up has no such node: it reads the UV map that is on for render."""
+    """Names of the UV maps the packed textures ask for in a UV Map or Attribute node, and ""
+    when one that is wired up has no such node: it reads the UV map that is on for render."""
     out = set()
     for node in (n for f in found.values() for n in same_image(f)):
         links = node.inputs["Vector"].links
@@ -299,6 +299,8 @@ def uv_names(found):
             seen.add(n.name)                # nodes can be wired in a loop
             if n.type == "UVMAP":
                 name = n.uv_map
+            if n.type == "ATTRIBUTE" and n.attribute_type == "GEOMETRY":
+                name = n.attribute_name
             if n.type == "MAPPING":
                 links = n.inputs["Vector"].links
             else:
