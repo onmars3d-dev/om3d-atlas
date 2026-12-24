@@ -48,7 +48,7 @@ def _rescan(self, context):
     if packer.SUPPRESS:
         return
     if len(context.scene.om3d_atlas.items):
-        packer.scan(context)
+        packer.scan(context, reread=False)
 
 
 def _in_this_scene(self, collection):

@@ -356,6 +356,46 @@ class EditedOpacityMap(TransparencyCase):
         self.assertTransparent(leaf)
 
 
+class ChangedSetting(TransparencyCase):
+    """Large opacity maps take a while to read, so only Scan, Pack and Revert do it."""
+
+    def leaf(self, pixels):
+        """Saved in a project of its own, scanned, with the same names every time."""
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        self.use_scene()
+        folder = os.path.join(self.dir, f"project{len(os.listdir(self.dir))}")
+        path = write_png(os.path.join(folder, "Leaf_OP.png"), pixels)
+        blend = os.path.join(folder, "leaf.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=blend)
+        op = bpy.data.images.load(path)
+        op.filepath = "//Leaf_OP.png"
+        plane("Leaf", material("Leaf", OP=op))
+        self.plan()
+        bpy.ops.wm.save_mainfile()
+        return blend
+
+    def test_it_does_not_read_the_textures_again(self):
+        self.leaf(half_clear((255, 255, 255))[..., 3:])
+        with mock.patch.object(imaging, "load_source", wraps=imaging.load_source) as read:
+            self.item("Leaf").op_mode = "OPAQUE"
+            self.assertFalse(self.item("Leaf").masked)
+            self.item("Leaf").op_mode = "AUTO"
+            self.state.include_hidden = True
+            self.assertTrue(self.item("Leaf").masked)
+            self.assertEqual(read.call_count, 0)
+            bpy.ops.om3d.atlas_scan()
+            self.assertEqual(read.call_count, 1)
+
+    def test_it_does_not_take_another_project_for_this_one(self):
+        clear, solid = self.leaf(half_clear((255, 255, 255))[..., 3:]), self.leaf(flat((255,)))
+        bpy.ops.wm.open_mainfile(filepath=solid)
+        bpy.ops.om3d.atlas_scan()
+        bpy.ops.wm.open_mainfile(filepath=clear)
+        self.state = bpy.context.scene.om3d_atlas
+        self.state.include_hidden = True
+        self.assertAlmostEqual(self.item("Leaf").op_transparent, 50.0, delta=1.0)
+
+
 class SixteenBitWithAlpha(TransparencyCase):
     """Blender multiplies the colour of a 16-bit texture by its alpha when it loads one."""
 

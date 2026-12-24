@@ -50,7 +50,7 @@
 - Step 4 no longer says a material is below the density target even at full size when you picked a smaller tile yourself, or when Max Sets shrunk it.
 - The Revert dialog says that Ctrl+Z brings the packed scene back without its files, and to Pack again instead.
 - New Collection field in step 1: Atlas then scans, packs, previews and isolates only the objects in that collection and the ones inside it. Leave it empty to work on the whole scene, as before.
-- Scan is faster on heavy meshes: a mesh with a million faces takes about half a second instead of three or four. Pack, Revert and the Opacity setting scan too, so they no longer make Blender wait either. Densities and tiles stay the same.
+- Scan is faster on heavy meshes: a mesh with a million faces takes about half a second instead of three or four. Pack, Revert and the Opacity setting scan too, so they no longer make Blender wait either. Changing Opacity doesn't read the textures again. Densities and tiles stay the same.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).
