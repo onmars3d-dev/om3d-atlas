@@ -166,7 +166,8 @@ def _scan(context):
                 if alpha_node is not None:
                     frac = transparent_fraction(alpha_node.image, tile, channel=3)
                 else:
-                    frac = transparent_fraction(found[OP_KEY].image, tile)
+                    frac = transparent_fraction(found[OP_KEY].image, tile,
+                                                maps.opacity_channel(m, found[OP_KEY]))
             except RuntimeError:
                 frac = 1.0
             it.op_transparent = frac * 100.0
@@ -527,18 +528,27 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
     xs = [n.location.x for n in nt.nodes if n.type == "TEX_IMAGE"] or [0]
     uv_node.location = min(xs) - 300, 0
     done = set()
+    claimed = {n.name for n in found_template.values()}
     for key, src_node in found_template.items():
-        node = nt.nodes.get(src_node.name)
-        if node is None:
-            continue
-        if key not in images:
-            nt.nodes.remove(node)   # e.g. a near-solid OP the set treats as opaque
-            continue
-        node.image = images[key]
-        for l in list(node.inputs["Vector"].links):
-            nt.links.remove(l)
-        nt.links.new(uv_node.outputs["UV"], node.inputs["Vector"])
-        done.add(key)
+        # every node that shows this image, except one that stands for another map
+        for twin in maps.same_image(src_node):
+            if twin != src_node and twin.name in claimed:
+                continue
+            claimed.add(twin.name)
+            node = nt.nodes.get(twin.name)
+            if node is None:
+                continue
+            if key not in images:
+                nt.nodes.remove(node)   # e.g. a near-solid OP the set treats as opaque
+                continue
+            node.image = images[key]
+            for l in list(node.inputs["Vector"].links):
+                nt.links.remove(l)
+            nt.links.new(uv_node.outputs["UV"], node.inputs["Vector"])
+            if types_by_key[key].socket == "ALPHA":     # the atlas map has its opacity in the colour
+                for l in list(node.outputs["Alpha"].links):
+                    nt.links.new(node.outputs["Color"], l.to_socket)
+            done.add(key)
     y = -900
     for key, img in images.items():
         if key in done:
@@ -621,9 +631,12 @@ def _k(n):
     return f"{n // 1024}K" if n >= 1024 and n % 1024 == 0 else str(n)
 
 
-def _placement(it, node, as_srgb=False):
+def _placement(it, node, mtype):
     """One plan item's source texture, loaded now, and where its tile goes."""
-    pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v), as_srgb)
+    pixels, channels = imaging.load_source(node.image, (it.src_tile_u, it.src_tile_v),
+                                           mtype.colorspace == "sRGB")
+    if mtype.socket == "ALPHA" and maps.opacity_channel(it.material, node) == 3:
+        pixels, channels = compose.alpha_as_grey(pixels), 3
     return compose.Placement(pixels, channels, it.tile, it.px, it.py)
 
 
@@ -659,7 +672,7 @@ def pack(context, progress=None):
         images = {}
         for key in roles:
             mt = types_by_key[key]
-            sources = (_placement(it, found[it.name][key], mt.colorspace == "sRGB") for it in members
+            sources = (_placement(it, found[it.name][key], mt) for it in members
                        if found[it.name].get(key) is not None)
             atlas, has_alpha = compose.sheet(size, mt.fill, sources, inset, mt.is_normal,
                                              keep_alpha=any(it.masked for it in members))

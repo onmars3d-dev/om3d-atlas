@@ -63,7 +63,7 @@ def _principled(nt):
 
 
 def _upstream_images(socket, depth=0, through_separate=False, seen=None):
-    """Yield (image_node, passed_through_separate) feeding *socket*."""
+    """Yield (image_node, passed_through_separate, name of the output used) feeding *socket*."""
     if seen is None:
         seen = set()
     if depth > 12:
@@ -75,7 +75,7 @@ def _upstream_images(socket, depth=0, through_separate=False, seen=None):
         seen.add(node.as_pointer())
         if node.type == "TEX_IMAGE":
             if node.image:
-                yield node, through_separate
+                yield node, through_separate, link.from_socket.name
             continue
         sep = through_separate or node.type in {"SEPARATE_COLOR", "SEPRGB", "SEPARATE_RGB"}
         for inp in node.inputs:
@@ -97,19 +97,24 @@ def discover(material, types):
     images = [n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image]
     bsdf = _principled(nt)
     used = set()
+    base = None         # the base colour image; found first, whatever the order of the table
     if bsdf:
-        for t in types:
+        for t in sorted(types, key=lambda t: t.socket != "BASE"):
             if t.key in found or t.socket not in SOCKETS:
                 continue
             for sock_name in SOCKETS[t.socket]:
                 sock = bsdf.inputs.get(sock_name)
                 if not sock or not sock.is_linked:
                     continue
-                for node, via_sep in _upstream_images(sock):
+                for node, via_sep, output in _upstream_images(sock):
                     if t.socket == "ORM" and not via_sep:
                         continue
                     if node.as_pointer() in used:
                         continue
+                    if t.socket == "ALPHA" and output == "Alpha" and node.image == base:
+                        continue    # the base colour's own alpha in a second node: base_alpha_node
+                    if t.socket == "BASE":
+                        base = node.image
                     found[t.key] = node
                     used.add(node.as_pointer())
                     break
@@ -120,7 +125,7 @@ def discover(material, types):
                        key=lambda x: -len(x[0]))
     rest = []
     for node in images:
-        if node.as_pointer() in used:
+        if node.as_pointer() in used or any(n.image == node.image for n in found.values()):
             continue
         stem = _stem(node.image).lower()
         hit = next((t for s, t in by_suffix if stem.endswith(s)), None)
@@ -132,23 +137,43 @@ def discover(material, types):
     return found, rest
 
 
+def _alpha_socket(material):
+    bsdf = _principled(material.node_tree)
+    return bsdf.inputs.get("Alpha") if bsdf else None
+
+
+def opacity_channel(material, node):
+    """The channel of an opacity map that the shader's Alpha reads: 3 when the node's Alpha
+    output is used, 0 (red) when its Color is."""
+    sock = _alpha_socket(material)
+    if sock is not None and any(n == node and output == "Alpha" for n, _, output in _upstream_images(sock)):
+        return 3
+    return 0
+
+
 def base_alpha_node(material, found, types):
-    """The base colour image node when its own Alpha output drives the shader's Alpha
-    (hair cards, lashes), or None. A separate opacity map always wins."""
+    """The base colour image node when that image's alpha drives the shader's Alpha (hair
+    cards, lashes), or None. The link may come from a second node with the same image, which
+    is what Blender's FBX importer builds. A separate opacity map always wins."""
     if not material or not material.node_tree:
         return None
     if any(t.key in found for t in types if t.socket == "ALPHA"):
         return None
-    bsdf = _principled(material.node_tree)
-    sock = bsdf.inputs.get("Alpha") if bsdf else None
+    sock = _alpha_socket(material)
     if sock is None or not sock.is_linked:
         return None
-    feeding = [node.as_pointer() for node, _ in _upstream_images(sock)]
+    feeding = [node.image for node, _, _ in _upstream_images(sock)]
     for t in types:
         node = found.get(t.key) if t.socket == "BASE" else None
-        if node is not None and node.as_pointer() in feeding:
+        if node is not None and node.image in feeding:
             return node
     return None
+
+
+def same_image(node):
+    """The image nodes in *node*'s material that show the same image, *node* first."""
+    return [node] + [n for n in node.id_data.nodes
+                     if n.type == "TEX_IMAGE" and n.image == node.image and n != node]
 
 
 def mapped(found):
@@ -156,7 +181,7 @@ def mapped(found):
     atlas texture with AtlasUV, so that Mapping is dropped."""
     out = []
     for key, node in found.items():
-        if any(l.from_node.type == "MAPPING" for l in node.inputs["Vector"].links):
+        if any(l.from_node.type == "MAPPING" for n in same_image(node) for l in n.inputs["Vector"].links):
             out.append(key)
     return out
 

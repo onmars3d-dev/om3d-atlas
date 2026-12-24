@@ -75,6 +75,13 @@ def linear_to_srgb(a):
     return a
 
 
+def alpha_as_grey(a):
+    """Turn a texture into an opacity map of its own alpha, in place."""
+    a[..., :3] = a[..., 3:4]
+    a[..., 3] = 1.0
+    return a
+
+
 def renormalize(a):
     v = a[..., :3] * 2.0 - 1.0
     v /= np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-6)

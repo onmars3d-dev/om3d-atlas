@@ -181,5 +181,14 @@ class LinearToSrgb(unittest.TestCase):
         np.testing.assert_allclose(compose.linear_to_srgb(a)[0, 0], [0.0, 1.0, 1.0, 1.0], atol=1e-5)
 
 
+class OpacityFromAlpha(unittest.TestCase):
+    def test_the_alpha_becomes_the_colour_and_the_map_is_solid(self):
+        a = numbered(4)
+        a[1, 2, 3] = 0.25
+        out = compose.alpha_as_grey(a)
+        np.testing.assert_allclose(out[1, 2], (0.25, 0.25, 0.25, 1.0))
+        np.testing.assert_allclose(out[0, 0], (1.0, 1.0, 1.0, 1.0))
+
+
 if __name__ == "__main__":
     unittest.main()
