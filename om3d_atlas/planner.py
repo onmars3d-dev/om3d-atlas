@@ -54,7 +54,10 @@ def _pow2_floor(n):
 
 
 def tile_options(entry, s):
-    top = min(_pow2_floor(max(entry.src_res, 1)), s.max_size)
+    top = _pow2_floor(max(entry.src_res, 1))
+    while top < 4 * s.inset:        # tiny source: leave at least half the tile inside the padding
+        top *= 2
+    top = min(top, s.max_size)
     lo = max(s.max_size // 8, 1)
     opts = []
     t = top

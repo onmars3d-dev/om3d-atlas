@@ -30,7 +30,7 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 - **Opacity:** a material is masked only if its OP map has real transparency (more than 0.1% transparent pixels). There's a per-material override (Auto / Opaque / Masked). Auto Plan never puts opaque and masked in the same set.
 - **Auto Plan:** opaque and masked groups are packed separately with first-fit decreasing into max-size sheets on a quadtree grid (power-of-two square tiles down to 1/8 of the sheet width). Each sheet then shrinks to the smallest size that holds it. Fill Empty Space grows tiles into leftover room, lowest density first.
 - **Max Sets (optional):** caps the set count. Tiles that lose the least density are halved until the plan fits; anything pushed below target is flagged LOW.
-- Tiles are never larger than their source texture. A material that's below target even at full resolution gets its own full-size tile and a red flag.
+- Tiles are never larger than their source texture, except for tiny ones (under 32 px at the default padding), which need room for the padding. A material that's below target even at full resolution gets its own full-size tile and a red flag.
 
 ## Output
 
