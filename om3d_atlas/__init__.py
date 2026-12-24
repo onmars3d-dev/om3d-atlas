@@ -406,14 +406,23 @@ class OM3D_OT_atlas_pack(bpy.types.Operator):
     def execute(self, context):
         try:
             r = packer.pack(context)
-        except RuntimeError as exc:
+        except packer.Blocked as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         except Exception as exc:  # anything unexpected: say so plainly instead of a traceback
             import traceback
             traceback.print_exc()
-            self.report({"ERROR"}, f"Pack stopped: {exc}. Click Revert (or Ctrl+Z) to put the scene back")
-            return {"FINISHED"}  # keep the undo step: some objects may already be changed
+            context.scene.om3d_atlas.results.clear()
+            msg = f"Pack stopped: {str(exc).strip().removeprefix('Error: ')}. "
+            if record.packed_objects():
+                self.report({"ERROR"}, msg + "Click Revert (or Ctrl+Z) to put the scene back")
+                return {"FINISHED"}  # keep the undo step: some objects are already changed
+            msg += "No object was changed"
+            written = [os.path.basename(p) for p in record.files()]
+            if written:
+                msg += f". Already written: {', '.join(written)}"
+            self.report({"ERROR"}, msg)
+            return {"CANCELLED"}
         msg = f"{r['sets']} sets, {r['images']} textures, {r['meshes']} meshes"
         state = context.scene.om3d_atlas
         state.last_report = msg

@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What must stop Pack before it writes a single file."""
 import os
+import stat
+from unittest import mock
 
 import bpy
 
-from scenes import GREEN, RED, SceneCase, material, plane
+from om3d_atlas import imaging, packer, record
+from scenes import GREEN, RED, SceneCase, flat, material, plane, write_png
 
 
 class ProblemCase(SceneCase):
@@ -14,9 +17,14 @@ class ProblemCase(SceneCase):
         self.assertEqual(len(said), 1, self.problems())
         return said[0]
 
-    def check_nothing_written(self):
-        with self.assertRaises(RuntimeError):
+    def refused(self):
+        """Press Pack, which must fail. Returns what it said."""
+        with self.assertRaises(RuntimeError) as cm:
             bpy.ops.om3d.atlas_pack()
+        return str(cm.exception)
+
+    def check_nothing_written(self):
+        self.refused()
         self.assertFalse(os.path.exists(self.out), "Pack wrote something")
 
     def link(self, kind, *ids):
@@ -62,3 +70,60 @@ class MaterialNameTaken(ProblemCase):
         atlas = body.material_slots[0].material
         self.assertEqual((atlas.name, atlas.library), ("M_Knight_Main", None))
         self.assertIsNotNone(linked.library)
+
+
+class PackThatCannotFinish(ProblemCase):
+    def setUp(self):
+        super().setUp()
+        self.state.file_format = "PNG"
+        for i, name in enumerate(("Body", "Prop")):
+            plane(name, material(name, D=self.image(name + "_D", RED),
+                                 N=self.image(name + "_N", (128, 128, 255), "Non-Color")), x=i)
+        self.plan()
+
+    def test_a_folder_that_cannot_be_made(self):
+        blocker = os.path.join(self.dir, "notes.txt")
+        open(blocker, "w").close()
+        self.state.output_dir = os.path.join(blocker, "Atlas")
+        said = self.refused()
+        self.assertIn("output folder", said)
+        self.assertNotIn("Revert", said)
+
+    def test_a_texture_that_cannot_be_replaced(self):
+        locked = write_png(os.path.join(self.out, "T_Knight_Main_N.png"), flat(GREEN))
+        os.chmod(locked, stat.S_IREAD)
+        self.addCleanup(os.chmod, locked, stat.S_IWRITE)
+        said = self.refused()
+        self.assertIn("T_Knight_Main_N.png", said)
+        self.assertNotIn("Revert", said)
+        self.assertEqual(os.listdir(self.out), ["T_Knight_Main_N.png"])
+
+    def test_a_stop_before_any_object_was_changed(self):
+        save = imaging.save
+
+        def full_disk(name, *args, **kw):
+            if name.endswith("_N"):
+                raise RuntimeError("Error: Could not write image: No space left on device")
+            return save(name, *args, **kw)
+        with mock.patch.object(imaging, "save", full_disk):
+            said = self.refused()
+        self.assertIn("No space left", said)
+        self.assertIn("No object was changed", said)
+        self.assertIn("T_Knight_Main_D.png", said)
+        self.assertNotIn("Revert", said)            # there is no Revert button either
+        self.assertEqual(record.packed_objects(), [])
+        self.pack()
+
+    def test_a_stop_after_an_object_was_changed(self):
+        write = packer._write_atlas_uv
+
+        def second_fails(mesh, xform):
+            if mesh.name == "Prop":
+                raise ValueError("stopped")
+            write(mesh, xform)
+        before = [o.material_slots[0].material for o in bpy.data.objects]
+        with mock.patch.object(packer, "_write_atlas_uv", second_fails):
+            self.assertIn("Click Revert", self.refused())
+        self.assertEqual(len(self.state.results), 0)
+        self.revert()
+        self.assertEqual([o.material_slots[0].material for o in bpy.data.objects], before)

@@ -746,12 +746,35 @@ def _flat_placement(it, key):
     return compose.Placement(np.array([[value]], np.float32), 3, it.tile, it.px, it.py)
 
 
+class Blocked(RuntimeError):
+    """Pack can't start. Nothing in the scene or in the output folder was touched."""
+
+
+def _check_output(folder, paths):
+    """Raise Blocked when the folder can't be created or a file in it can't be replaced, so
+    Pack doesn't stop halfway through a set of textures."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as exc:
+        raise Blocked(f"Can't create the output folder {folder}: {exc.strerror}") from exc
+    locked = []
+    for path in paths:
+        if os.path.exists(path):
+            try:
+                open(path, "r+b").close()       # changes nothing, not even the modified time
+            except OSError:
+                locked.append(os.path.basename(path))
+    if locked:
+        raise Blocked(f"Can't replace {_names(locked)}: read-only, or open in another program")
+
+
 def pack(context, progress=None):
     state = context.scene.om3d_atlas
     scan(context)
     bad = problems(context)
     if bad:
-        raise RuntimeError("; ".join(bad[:5]))
+        raise Blocked("; ".join(bad[:5]))
+    _check_output(_output_dir(state), planned_files(context, with_layout=False))
     # a new Pack starts a new list: files from an earlier Pack the user kept are theirs now
     record.start_files(context.scene)
     types = map_types(context)
