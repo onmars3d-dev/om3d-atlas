@@ -5,7 +5,7 @@ numpy only (no bpy), so the one rule Atlas must never break can be tested anywhe
 (tests/test_compose.py): the pixel a face showed before Pack is the pixel it shows after.
 
 That rule depends on three things agreeing, and all three live here:
-  - where a tile's pixels go in the sheet, and its padding (sheet, tile),
+  - where a tile's pixels go in the sheet, and its padding (sheet, fill_tile),
   - the scale and offset that take a 0-1 UV to that place (uv_transform),
   - how a mesh's UVs are moved with it (remap_uvs).
 
@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 UV_EPS = 1e-3
+STRIP = 256     # rows worked on at a time: a whole 8K texture takes 1 GB, and so does every copy
 
 
 @dataclass
@@ -38,10 +39,18 @@ def _half(a):
     return a[: h - h % 2, : w - w % 2].reshape(h // 2, 2, w // 2, 2, 4).mean(axis=(1, 3))
 
 
-def _bilinear(a, out_w, out_h):
+def _strips(a):
+    """Views of *a*, STRIP rows each."""
+    return [a[y:y + STRIP] for y in range(0, len(a), STRIP)]
+
+
+def _bilinear(a, out):
+    """Fill *out* with *a*, scaled to its size."""
     h, w = a.shape[:2]
+    out_h, out_w = out.shape[:2]
     if (w, h) == (out_w, out_h):
-        return a
+        out[:] = a
+        return
     # pixel centres: src = (dst + 0.5) * scale - 0.5
     xs = (np.arange(out_w) + 0.5) * (w / out_w) - 0.5
     ys = (np.arange(out_h) + 0.5) * (h / out_h) - 0.5
@@ -53,25 +62,32 @@ def _bilinear(a, out_w, out_h):
     y1 = np.minimum(y0 + 1, h - 1)
     fx = (xs - x0)[None, :, None].astype(np.float32)
     fy = (ys - y0)[:, None, None].astype(np.float32)
-    top = a[y0][:, x0] * (1 - fx) + a[y0][:, x1] * fx
-    bot = a[y1][:, x0] * (1 - fx) + a[y1][:, x1] * fx
-    return top * (1 - fy) + bot * fy
+    for strip, y0s, y1s, fys in zip(_strips(out), _strips(y0), _strips(y1), _strips(fy)):
+        top, bot = a[y0s], a[y1s]
+        top = top[:, x0] * (1 - fx) + top[:, x1] * fx
+        bot = bot[:, x0] * (1 - fx) + bot[:, x1] * fx
+        strip[:] = top * (1 - fys) + bot * fys
 
 
-def resample(a, size):
-    """Square *size* x *size*: box halving while possible, bilinear for the rest."""
+def resample(a, size, out=None):
+    """Square *size* x *size*: box halving while possible, bilinear for the rest. Written to
+    *out* when given."""
+    if out is None:
+        out = np.empty((size, size, 4), np.float32)
     while a.shape[0] >= 2 * size and a.shape[1] >= 2 * size:
         a = _half(a)
-    return _bilinear(a, size, size).astype(np.float32, copy=False)
+    _bilinear(a, out)
+    return out
 
 
 def linear_to_srgb(a):
     """Encode the RGB of a linear float array as sRGB, in place. Alpha is left alone.
     Blender holds 16-bit and float textures as linear values; an 8-bit sRGB sheet needs
     them encoded, or the tile comes out too dark."""
-    rgb = np.clip(a[..., :3], 0.0, 1.0)
-    low = rgb <= 0.0031308
-    a[..., :3] = np.where(low, rgb * 12.92, 1.055 * np.power(rgb, 1.0 / 2.4) - 0.055)
+    for strip in _strips(a):
+        rgb = np.clip(strip[..., :3], 0.0, 1.0)
+        low = rgb <= 0.0031308
+        strip[..., :3] = np.where(low, rgb * 12.92, 1.055 * np.power(rgb, 1.0 / 2.4) - 0.055)
     return a
 
 
@@ -90,21 +106,25 @@ def alpha_as_grey(a):
 
 
 def renormalize(a):
-    v = a[..., :3] * 2.0 - 1.0
-    v /= np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-6)
-    a[..., :3] = v * 0.5 + 0.5
+    """Give every normal its unit length back, in place."""
+    for strip in _strips(a):
+        v = strip[..., :3] * 2.0 - 1.0
+        v /= np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-6)
+        strip[..., :3] = v * 0.5 + 0.5
     return a
 
 
-def tile(src, tile_size, inset, is_normal):
-    """Source array -> tile_size square with *inset* px of edge-extended padding."""
-    content = max(tile_size - 2 * inset, 1)
-    a = resample(src, content)
+def fill_tile(tile, src, inset, is_normal):
+    """Scale a source into its tile of the sheet, with *inset* px of edge-extended padding."""
+    end = inset + max(len(tile) - 2 * inset, 1)
+    content = tile[inset:end, inset:end]
+    resample(src, len(content), content)
     if is_normal:
-        a = renormalize(a)
-    if inset:
-        a = np.pad(a, ((inset, inset), (inset, inset), (0, 0)), mode="edge")
-    return a
+        renormalize(content)
+    tile[inset:end, :inset] = content[:, :1]
+    tile[inset:end, end:] = content[:, -1:]
+    tile[:inset] = tile[inset]          # whole rows, so the corners are filled too
+    tile[end:] = tile[end - 1]
 
 
 def blank(size, fill):
@@ -132,7 +152,7 @@ def sheet(size, fill, placements, inset, is_normal, keep_alpha):
             break
         if keep_alpha and p.channels == 4 and float(p.pixels[..., 3].min()) < 1.0:
             has_alpha = True
-        out[p.py:p.py + p.tile, p.px:p.px + p.tile] = tile(p.pixels, p.tile, inset, is_normal)
+        fill_tile(out[p.py:p.py + p.tile, p.px:p.px + p.tile], p.pixels, inset, is_normal)
     return out, has_alpha
 
 

@@ -9,7 +9,9 @@ compose.py is loaded by file path because importing the om3d_atlas package would
 """
 import importlib.util
 import os
+import tracemalloc
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -166,6 +168,44 @@ class UvTiles(unittest.TestCase):
         src_uv = np.array([[0.5, 0.5]], np.float32)
         compose.remap_uvs(src_uv, np.array([0], np.int32), {0: (0.5, 0.25, 0.25)})
         np.testing.assert_allclose(src_uv, [[0.5, 0.5]])
+
+
+class Strips(unittest.TestCase):
+    """The steps work on some rows at a time: one 8K texture takes 1 GB, and copies of all of it
+    in every step filled the memory of a 16 GB machine."""
+
+    def noise(self, h, w):
+        return np.random.default_rng(43).random((h, w, 4), np.float32)
+
+    def results(self, strip):
+        with mock.patch.object(compose, "STRIP", strip):
+            for h, w, tile in ((64, 64, 48), (64, 64, 64), (30, 50, 64), (100, 100, 32), (64, 128, 32)):
+                for is_normal in (False, True):
+                    yield compose.sheet(64, BLACK, [place(self.noise(h, w), tile, 0, 0)], 4, is_normal, False)[0]
+            yield compose.linear_to_srgb(self.noise(70, 50))
+
+    def test_the_pixels_are_the_same_as_in_one_go(self):
+        for strip in (1, 7, 64):
+            for some, all_rows in zip(self.results(strip), self.results(10 ** 6)):
+                np.testing.assert_array_equal(some, all_rows)
+
+    def peak(self, work, *args):
+        """Memory *work* takes on the way, as a share of one 512 px image."""
+        with mock.patch.object(compose, "STRIP", 16):
+            tracemalloc.start()
+            try:
+                work(*args)
+                return tracemalloc.get_traced_memory()[1] / (512 * 512 * 16)
+            finally:
+                tracemalloc.stop()
+
+    def test_a_sheet_takes_little_more_memory_than_itself(self):
+        for is_normal in (False, True):
+            tile = place(self.noise(512, 512), 512, 0, 0)
+            self.assertLess(self.peak(compose.sheet, 512, BLACK, [tile], 8, is_normal, False), 1.5)
+
+    def test_encoding_a_16_bit_texture_takes_little_memory(self):
+        self.assertLess(self.peak(compose.linear_to_srgb, self.noise(512, 512)), 0.5)
 
 
 class LinearToSrgb(unittest.TestCase):
