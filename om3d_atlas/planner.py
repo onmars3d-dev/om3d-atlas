@@ -18,6 +18,11 @@ def size_label(n):
     return f"{n // 1024}K" if n >= 1024 and n % 1024 == 0 else str(n)
 
 
+def density_label(td):
+    """12.3 px/cm, or a dash for a material without a density: all its objects are hidden."""
+    return f"{td:.1f} px/cm" if td >= 0 else "-"
+
+
 class Settings:
     def __init__(self, max_size=4096, target=10.0, inset=8, max_sets=0):
         self.max_size = int(max_size)

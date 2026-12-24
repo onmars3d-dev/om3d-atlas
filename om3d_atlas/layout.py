@@ -104,8 +104,8 @@ def render(context):
                         blf.position(font, bx + 8, by + bs - size - 8, 0)
                         blf.draw(font, _short(it.name))
                         blf.position(font, bx + 8, by + bs - 2 * size - 14, 0)
-                        td = f"{it.td_tile:.1f} px/cm" if it.td_tile >= 0 else "-"
-                        blf.draw(font, f"{planner.size_label(it.tile)}  {td}{'  LOW' if low else ''}")
+                        blf.draw(font, f"{planner.size_label(it.tile)}  {planner.density_label(it.td_tile)}"
+                                       f"{'  LOW' if low else ''}")
                     for (x0, y0, w0, h0) in ((ox, oy, side, 2), (ox, oy + side - 2, side, 2),
                                              (ox, oy, 2, side), (ox + side - 2, oy, 2, side)):
                         _rect(shader, x0, y0, w0, h0, (0.9, 0.9, 0.9, 1))

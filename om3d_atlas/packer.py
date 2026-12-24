@@ -1122,7 +1122,7 @@ def pack(context, progress=None):
             r = state.results.add()
             r.kind = "TILE"
             r.name = sname
-            r.text = f"{it.name}  {planner.size_label(it.tile)}  {it.td_tile:.1f} px/cm"
+            r.text = f"{it.name}  {planner.size_label(it.tile)}  {planner.density_label(it.td_tile)}"
         for img in images.values():
             r = state.results.add()
             r.kind = "TEX"

@@ -69,6 +69,15 @@ class IgnoredInDensity(SceneCase):
         self.assertEqual(self.buttons_to_bring_back(), [])
 
 
+class NoDensity(SceneCase):
+    def test_step_6_shows_a_dash_for_a_material_with_only_hidden_objects(self):
+        plane("Body", material("Body", D=self.image("Body_D", RED)))
+        plane("Belt", material("Belt", D=self.image("Belt_D", GREEN)), x=2).hide_set(True)
+        self.pack()
+        step = draw_step(om3d_atlas.OM3D_PT_atlas_6_results)
+        self.assertEqual([t for t in step.text if t.startswith("B")], ["Belt  64  -", "Body  64  0.5 px/cm"])
+
+
 class BelowTheTarget(SceneCase):
     """Step 4 says why a material is below the density target."""
 
