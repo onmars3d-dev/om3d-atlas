@@ -42,6 +42,17 @@ def tile_path(image, tile):
     return path if path and os.path.exists(path) else None
 
 
+def _packed_tile(image, tile):
+    """The file of one UDIM tile as Pack Resources keeps it in the .blend, or None."""
+    n = udim_number(tile)
+    return next((p.packed_file for p in image.packed_files if p.tile_number == n and p.packed_file), None)
+
+
+def has_tile(image, tile):
+    """Whether a UDIM tile of a TILED image can be read, from the .blend or from disk."""
+    return _packed_tile(image, tile) is not None or tile_path(image, tile) is not None
+
+
 def file_paths(image):
     """Every file an image reads: one, or one per tile of a UDIM image. Doesn't touch the disk."""
     if not image.filepath:
@@ -69,10 +80,15 @@ def load_source(image, tile=(0, 0), as_srgb=False):
     src, tmp = image, None
     try:
         if image.source == "TILED":
-            path = tile_path(image, tile)
-            if path is None:
+            path, packed = tile_path(image, tile), _packed_tile(image, tile)
+            if packed:              # what Blender shows; it doesn't look at the file on disk
+                src = tmp = bpy.data.images.new(image.name, 1, 1)
+                tmp.pack(data=packed.data, data_len=packed.size)
+                tmp.source = "FILE"
+            elif path:
+                src = tmp = bpy.data.images.load(path, check_existing=False)
+            else:
                 raise RuntimeError(f"{image.name}: UDIM tile {udim_number(tile)} not found on disk")
-            src = tmp = bpy.data.images.load(path, check_existing=False)
             tmp.colorspace_settings.name = image.colorspace_settings.name
             tmp.alpha_mode = image.alpha_mode
         if _premultiplied(src) and src.alpha_mode == "STRAIGHT" and src.source == "FILE" and not src.is_dirty:

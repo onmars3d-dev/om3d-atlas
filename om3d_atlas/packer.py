@@ -185,7 +185,7 @@ def _scan(context):
         elif udim and not (0 <= tile[0] <= 9 and tile[1] >= 0):
             udim_err = f"UDIM texture but its UVs sit in tile u{tile[0]} v{tile[1]}, outside the UDIM range"
         elif udim:
-            missing = [i.name for i in udim if imaging.tile_path(i, tile) is None]
+            missing = [i.name for i in udim if not imaging.has_tile(i, tile)]
             if missing:
                 udim_err = f"UDIM tile {imaging.udim_number(tile)} missing on disk: " + _names(missing)
         # opacity: real transparency, or an OP map that is basically solid
