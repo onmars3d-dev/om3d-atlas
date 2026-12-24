@@ -51,6 +51,16 @@ class ExistingAtlasUV(SceneCase):
             add_uv_map(self.body.data, name, 0.1 * (i + 1))
         self.check_round_trip()
 
+    def test_it_is_on_for_render_again_when_it_is_not_the_first(self):
+        me = self.body.data
+        me.uv_layers["AtlasUV"].name = "UVMap"
+        add_uv_map(me, "AtlasUV", 0.5)
+        me.uv_layers["AtlasUV"].active_render = True
+        me.uv_layers.active = me.uv_layers["AtlasUV"]
+        self.check_round_trip()
+        self.assertEqual([l.name for l in me.uv_layers if l.active_render], ["AtlasUV"])
+        self.assertEqual(me.uv_layers.active.name, "AtlasUV")
+
     def check_round_trip(self):
         me = self.body.data
         before = uv_maps(me)

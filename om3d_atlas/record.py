@@ -209,6 +209,8 @@ def _restore_uv(mesh):
     prev = mesh.get(_RENAMED)
     if prev and prev in mesh.uv_layers:
         mesh.uv_layers[prev].name = ATLAS_UV
+        if src == prev:
+            src = ATLAS_UV
     if _RENAMED in mesh:
         del mesh[_RENAMED]
     if src in mesh.uv_layers:

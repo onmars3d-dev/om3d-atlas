@@ -28,6 +28,7 @@
 - Scan reads the opacity maps again every time. Before, a map you had edited and reloaded kept its old result until Blender was restarted, so a leaf could stay opaque.
 - An object in an excluded collection or another scene that shares a packed mesh is no longer forgotten. With the same materials it is packed and reverted too; with a material of its own it blocks Pack, and the message names both objects. Before, it kept its material but got the moved UVs, so its texture shifted.
 - A very small texture, such as a 16 px colour swatch, no longer stops Pack with a numpy error. It gets a tile larger than itself, so the padding fits.
+- When a mesh's own AtlasUV map was the one switched on for render, Revert switches it on again. Before, another UV map could end up on and the textures looked shifted.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).
