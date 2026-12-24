@@ -59,12 +59,16 @@ def from_prefs(prefs):
             for r in prefs.map_types if r.key]
 
 
+def _output(nt):
+    outs = [n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"]
+    return next((n for n in outs if n.is_active_output), outs[0] if outs else None)
+
+
 def _principled(nt):
-    out = [n for n in nt.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output]
-    out = out or [n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"]
+    out = _output(nt)
     bsdf = [n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"]
-    if out and out[0].inputs["Surface"].is_linked:
-        n = out[0].inputs["Surface"].links[0].from_node
+    if out and out.inputs["Surface"].is_linked:
+        n = out.inputs["Surface"].links[0].from_node
         if n.type == "BSDF_PRINCIPLED":
             return n
     return bsdf[0] if bsdf else None
@@ -189,6 +193,13 @@ def _upstream_nodes(socket):
                 seen[node.name] = node
                 todo += [i for i in node.inputs if i.is_linked]
     return list(seen.values())
+
+
+def in_use(material, nodes):
+    """Those of *nodes* that reach the material output, so removing or swapping them shows."""
+    out = _output(material.node_tree) if material.node_tree else None
+    names = {n.name for s in out.inputs for n in _upstream_nodes(s)} if out else set()
+    return [n for n in nodes if n.name in names]
 
 
 def flat_value(material, mtype):

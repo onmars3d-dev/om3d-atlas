@@ -249,6 +249,7 @@ class OM3D_AT_Item(bpy.types.PropertyGroup):
     op_in_base: bpy.props.BoolProperty()    # transparency comes from the base colour's alpha
     warn: bpy.props.StringProperty()        # what Pack will leave behind, " | " separated
     flat: bpy.props.StringProperty()        # JSON: values for the maps it has no texture for (maps.flat_value)
+    lost: bpy.props.StringProperty()        # textures that show in the material but aren't packed
     op_note: bpy.props.StringProperty()
     roles: bpy.props.StringProperty()
     roles_raw: bpy.props.StringProperty()

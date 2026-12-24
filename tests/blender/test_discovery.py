@@ -3,7 +3,7 @@
 import bpy
 
 from om3d_atlas import maps
-from scenes import SceneCase, add_texture, bsdf, flat, material, plane, texture, write_png
+from scenes import SceneCase, add_texture, bsdf, material, plane, texture
 
 GREY = (128, 128, 128)
 
@@ -34,3 +34,45 @@ class HeightThroughBump(SceneCase):
         plane("Rock", self.mat)
         self.plan()
         self.assertTrue(any("not packed" in w and "Rock_Height" in w for w in self.warnings()), self.warnings())
+
+
+class SeparateRoughness(SceneCase):
+    """Roughness as its own texture isn't a map type Pack knows."""
+
+    def part(self, name, x, rough=True, wired=True):
+        mat = material(name, D=self.image(name + "_D", GREY))
+        if rough:
+            node = add_texture(mat, self.image(name + "_Rough", GREY, "Non-Color"), "rough")
+            if wired:
+                mat.node_tree.links.new(node.outputs[0], bsdf(mat).inputs["Roughness"])
+        return plane(name, mat, x=x)
+
+    def said(self):
+        self.plan()
+        self.assertEqual(self.problems(), [])
+        return [w for w in self.warnings() if "will look wrong" in w]
+
+    def test_the_warning_names_the_texture_every_object_will_get(self):
+        self.part("A", 0)
+        self.part("B", 2)
+        said = self.said()
+        self.assertEqual(len(said), 1, self.warnings())
+        for word in ("Set Main", "all its objects", "A_Rough.png"):
+            self.assertIn(word, said[0])
+        self.assertNotIn("B_Rough", said[0])
+        self.pack()         # and that is what happens
+        self.assertEqual(texture(bpy.data.objects["B"].material_slots[0].material, "rough").image.name,
+                         "A_Rough.png")
+
+    def test_a_texture_that_is_dropped_is_named(self):
+        self.part("A", 0, rough=False)
+        self.part("B", 2)
+        said = self.said()
+        self.assertEqual(len(said), 1, self.warnings())
+        self.assertIn("B loses B_Rough.png", said[0])
+
+    def test_a_texture_that_nothing_uses_does_no_harm(self):
+        self.part("A", 0, wired=False)
+        self.part("B", 2, rough=False)
+        self.assertEqual(self.said(), [])
+        self.assertTrue(any("not packed" in w for w in self.warnings()))

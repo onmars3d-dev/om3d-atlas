@@ -243,6 +243,7 @@ def _scan(context):
         if deep:
             warn.append("16-bit or float texture, the atlas is written 8-bit: " + _names(deep))
         it.warn = " | ".join(warn)
+        it.lost = _names(sorted({n.image.name for n in maps.in_use(m, rest)}))
         it.uv_error = bool(out or no_uv or udim_err or other_uv or no_data)
         it.udim = bool(udim)
         if not found:
@@ -430,6 +431,13 @@ def warnings(context):
         if not it.exclude and it.warn:
             out += [f"{it.name}: {w}" for w in it.warn.split(" | ")]
     for name, members in by_set.items():
+        losers = [it for it in members if it.lost]
+        if losers and len(members) > 1:
+            # the atlas material is a copy of the template, its unpacked textures included
+            top = _template(members)
+            what = (f"all its objects will use {top.lost}" if top.lost
+                    else ", ".join(f"{it.name} loses {it.lost}" for it in losers[:3]))
+            out.append(f"Set {name} will look wrong: {what}")
         out += _value_warnings(name, members, map_types(context))
     return out
 
