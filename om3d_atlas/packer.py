@@ -905,7 +905,7 @@ def pack(context, progress=None):
             alpha_key = next((k for k in roles if types_by_key[k].socket == "BASE"), None)
         mat = _make_material(mname, template.material, every[template.name], images, types_by_key,
                              masked=any(it.masked for it in members), alpha_key=alpha_key)
-        record.tag_atlas_material(mat, sname, [it.name for it in members], images.values())
+        record.tag_atlas_material(mat, sname)
         for it in members:
             new_mat[it.name] = mat
             xform[it.name] = compose.uv_transform(it.tile, it.px, it.py, inset, size)

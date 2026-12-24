@@ -43,6 +43,7 @@
 - Faces whose material index has no slot, as some imported and scripted meshes have, move into the atlas with the rest. Blender draws them with the last material, but Pack skipped them, and they came out black or showed another tile.
 - New warning in step 5: transparency made with a Mix Shader and a Transparent BSDF, instead of the Alpha input of the Principled BSDF, comes out solid. It names the material. Before, hair wired that way turned solid without a word.
 - An opacity map that is ignored, because it is almost solid or you set the material to Opaque, is taken out of the atlas material. Before, a Mix Shader went on reading it with the atlas UVs, which put holes in the wrong place, and hair in the same set could come out solid.
+- A comma in a set name no longer leaves the atlas images in the .blend after Revert.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).

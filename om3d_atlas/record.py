@@ -24,8 +24,6 @@ _RENAMED = "om3d_atlas_renamed"    # mesh: a layer already called AtlasUV was re
 _EDIT_UV = "om3d_atlas_edit_uv"    # mesh: name of the UV layer that was shown in the UV editor
 _CLONE_UV = "om3d_atlas_clone_uv"  # mesh: name of the UV layer that was on for cloning
 _SET = "om3d_atlas_set"            # atlas material: set name
-_SOURCES = "om3d_atlas_sources"    # atlas material: comma list of the materials it replaced
-_IMAGES = "om3d_atlas_images"      # atlas material: comma list of its atlas images
 _FAKE = "om3d_atlas_fake"          # original material: Pack switched its fake user on
 _LAYOUT = "om3d_atlas_layout"      # image: the layout preview Pack rendered
 _ATLAS_IMAGE = "om3d_atlas_image"  # image: Pack made it; the texture name it was made for
@@ -92,11 +90,9 @@ def remember_uv(mesh, source_layer, renamed_layer=None):
             mesh[_CLONE_UV] = l.name
 
 
-def tag_atlas_material(mat, set_name, sources, images):
-    """Mark a material Pack created, so Revert can remove it and its images."""
+def tag_atlas_material(mat, set_name):
+    """Mark a material Pack created, so Revert can remove it."""
     mat[_SET] = set_name
-    mat[_SOURCES] = ",".join(sources)
-    mat[_IMAGES] = ",".join(i.name for i in images)
 
 
 def protect_original(mat):
@@ -274,26 +270,18 @@ def restore(files="MOVE"):
     meshes = [me for me in bpy.data.meshes if _SRC_UV in me]
     for me in meshes:
         _restore_uv(me)
-    mats = 0
-    for m in [m for m in bpy.data.materials if _SET in m]:
-        if m.users:
-            continue
-        names = [n for n in m.get(_IMAGES, "").split(",") if n]
+    mats = [m for m in bpy.data.materials if _SET in m and not m.users]
+    for m in mats:
         bpy.data.materials.remove(m)
-        mats += 1
-        for n in names:
-            img = bpy.data.images.get(n)
-            if img is not None and img.users == 0:
-                bpy.data.images.remove(img)
     for m in bpy.data.materials:
         if _FAKE in m:
             m.use_fake_user = False
             del m[_FAKE]
-    for img in [i for i in bpy.data.images if is_layout_image(i) and i.users == 0]:
+    for img in [i for i in bpy.data.images if made_by_pack(i) and not i.users and i.library is None]:
         bpy.data.images.remove(img)
     if files == "KEEP":
         result = ledger.Result()
     else:
         result = _ledger().take_away(in_use=_images_in_use(), permanent=files == "DELETE")
     _forget_files()
-    return {"objects": len(objs), "meshes": len(meshes), "materials": mats, "files": result}
+    return {"objects": len(objs), "meshes": len(meshes), "materials": len(mats), "files": result}

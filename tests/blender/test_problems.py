@@ -27,24 +27,6 @@ class ProblemCase(SceneCase):
         self.refused()
         self.assertFalse(os.path.exists(self.out), "Pack wrote something")
 
-    def link(self, kind, *ids, name=""):
-        """Write each datablock to a library of its own, under *name* if given, clear the scene
-        and link them back in."""
-        libraries = []
-        for n, i in enumerate(ids):
-            was, i.name = i.name, name or i.name
-            libraries.append((i.name, os.path.join(self.dir, f"library{n}.blend")))
-            bpy.data.libraries.write(libraries[n][1], {i}, fake_user=True)
-            i.name = was
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        self.use_scene()
-        linked = []
-        for name, path in libraries:
-            with bpy.data.libraries.load(path, link=True) as (_there, here):
-                setattr(here, kind, [name])
-            linked += getattr(here, kind)
-        return linked
-
 
 class MaterialNameTaken(ProblemCase):
     """The name Pack will give its atlas material is already in use."""
