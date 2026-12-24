@@ -17,6 +17,7 @@
 - The atlas textures follow the project when you move, rename or copy its folder, as long as Output starts with `//`. Before, the atlas material kept looking in the old place and the textures were missing. Pack a scene again to give it the new paths.
 - Revert in a copied project moves or deletes the copy's own atlas files. Before, it took the original project's. The Delete choice now shows the folder too.
 - A mesh with 8 UV maps blocks Pack even when one of them is called AtlasUV. Before, Pack failed halfway and one UV map was gone for good.
+- A mesh that already has both AtlasUV and AtlasUV_prev, from packing it more than once, keeps every UV map through Pack and Revert. Before, one was lost (Blender 5) or two swapped names (Blender 4.5).
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).

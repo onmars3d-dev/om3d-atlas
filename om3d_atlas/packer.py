@@ -586,11 +586,16 @@ def _write_atlas_uv(mesh, slot_xform):
 
     Each slot's UVs are first moved back from their unit tile (UDIM-style layouts
     keep every material in its own tile), then scaled and offset into the atlas.
-    A pre-existing layer called AtlasUV is renamed AtlasUV_prev (Revert names it back)."""
+    A pre-existing layer called AtlasUV is renamed AtlasUV_prev, or AtlasUV_prev2 and so on
+    when that is taken (Revert names it back). The name has to be free: Blender 5 drops the
+    other layer when two get the same name."""
     renamed = None
     if ATLAS_UV in mesh.uv_layers and not record.has_uv_note(mesh):
-        mesh.uv_layers[ATLAS_UV].name = ATLAS_UV_PREV
-        renamed = mesh.uv_layers[ATLAS_UV_PREV].name
+        renamed, n = ATLAS_UV_PREV, 1
+        while renamed in mesh.uv_layers:
+            n += 1
+            renamed = f"{ATLAS_UV_PREV}{n}"
+        mesh.uv_layers[ATLAS_UV].name = renamed
     src = density.source_uv(mesh)
     layers = []
     for l in mesh.uv_layers:

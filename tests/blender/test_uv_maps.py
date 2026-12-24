@@ -46,6 +46,11 @@ class ExistingAtlasUV(SceneCase):
             add_uv_map(me, f"UV{i}", 0.1 * (i + 1))
         self.check_round_trip()
 
+    def test_a_mesh_packed_before_keeps_its_older_maps(self):
+        for i, name in enumerate(("AtlasUV_prev", "AtlasUV_prev2", "UVMap")):
+            add_uv_map(self.body.data, name, 0.1 * (i + 1))
+        self.check_round_trip()
+
     def check_round_trip(self):
         me = self.body.data
         before = uv_maps(me)
