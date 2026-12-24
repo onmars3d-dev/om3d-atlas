@@ -48,6 +48,7 @@
 - Preview Colors only switches the 3D views of the workspace you are in. The button next to it says Restore View while you preview and puts back the shading each view had, and so does Revert. Before, every 3D view in the file ended up in Material Preview, and Solid stayed on Object colour.
 - New warning in step 5 for a modifier that changes UVs, such as a Mirror with Flip UV on: it goes on working after Pack and then shows another material's tile. The warning names the objects. Apply the modifier before Pack.
 - Step 4 no longer says a material is below the density target even at full size when you picked a smaller tile yourself, or when Max Sets shrunk it.
+- The Revert dialog says that Ctrl+Z brings the packed scene back without its files, and to Pack again instead.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).

@@ -565,6 +565,8 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
         if len(files) > 12:
             box.label(text=f"... and {len(files) - 12} more")
         col.label(text="Files changed since Pack, or still used in this file, stay where they are")
+        if self.file_action != "KEEP":
+            col.label(text="Ctrl+Z after this brings the packed scene back without its files. Pack again instead")
 
     def execute(self, context):
         action = self.file_action
