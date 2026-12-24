@@ -184,6 +184,8 @@ def _scan(context):
             it.masked = False
         eff = effective_found(it, found)
         it.roles = ",".join(t.key for t in types if t.key in eff)
+        flat = {t.key: maps.flat_value(m, t) for t in types if t.key not in eff}
+        it.flat = json.dumps({k: v for k, v in flat.items() if v})
         it.src_res = res
         td, obj = density.worst(st, res, state.include_hidden) if res else (None, "")
         it.td_src = td if td is not None else -1.0
@@ -409,6 +411,39 @@ def warnings(context):
     for it in state.items:
         if not it.exclude and it.warn:
             out += [f"{it.name}: {w}" for w in it.warn.split(" | ")]
+    for name, members in by_set.items():
+        out += _value_warnings(name, members, map_types(context))
+    return out
+
+
+def _template(members):
+    """The item whose material a set's atlas material is copied from: the one with most maps."""
+    return max(members, key=lambda it: len(it.roles.split(",")) if it.roles else 0)
+
+
+def _value_warnings(set_name, members, types):
+    """Values set on the materials themselves that Pack can't carry over to the atlas."""
+    out = []
+    roles = {r for it in members for r in it.roles.split(",")}
+    flats = {it.name: json.loads(it.flat or "{}") for it in members}
+    for t in types:
+        label = maps.LABELS.get(t.socket)
+        have = {n: f[t.key] for n, f in flats.items() if t.key in f}
+        # a texture that isn't packed has its own warning
+        by_nodes = [n for n, (_value, source) in have.items() if source == "nodes"]
+        if t.key in roles:
+            out += [f"{n}: {label} comes from nodes, its tile gets the Fill colour" for n in by_nodes]
+        elif t.socket == "ALPHA":
+            solid = [it.name for it in members if not it.masked and it.name in have
+                     and (it.name in by_nodes or have[it.name][0][0] < 1.0)]
+            if solid:
+                out.append(f"Alpha without a texture is lost, comes out solid: {_names(solid)}")
+        elif len(have) > 1:
+            values = [v for v, source in have.values() if source != "image"]
+            spread = max((max(c) - min(c) for c in zip(*values)), default=0.0)
+            if by_nodes or spread > 0.02:
+                out.append(f"Set {set_name}: {label} differs and has no texture, "
+                           f"all get the one of {_template(members).name}")
     return out
 
 
@@ -651,6 +686,12 @@ def _placement(it, node, mtype, from_alpha):
     return compose.Placement(pixels, channels, it.tile, it.px, it.py)
 
 
+def _flat_placement(it, key):
+    """A tile in one colour: the value a material without this texture has for the map."""
+    value, _source = json.loads(it.flat)[key]
+    return compose.Placement(np.array([[value]], np.float32), 3, it.tile, it.px, it.py)
+
+
 def pack(context, progress=None):
     state = context.scene.om3d_atlas
     scan(context)
@@ -684,8 +725,8 @@ def pack(context, progress=None):
         for key in roles:
             mt = types_by_key[key]
             nodes = [(it, *_source_node(it, found[it.name], mt, types)) for it in members]
-            sources = (_placement(it, node, mt, from_alpha) for it, node, from_alpha in nodes
-                       if node is not None)
+            sources = (_placement(it, node, mt, from_alpha) if node is not None else _flat_placement(it, key)
+                       for it, node, from_alpha in nodes if node is not None or key in json.loads(it.flat))
             atlas, has_alpha = compose.sheet(size, mt.fill, sources, inset, mt.is_normal,
                                              keep_alpha=any(it.masked for it in members))
             name = texture_name(context, state, sname, key)
@@ -697,7 +738,7 @@ def pack(context, progress=None):
             del atlas
             if progress:
                 progress(name)
-        template = max(members, key=lambda it: len(found[it.name]))
+        template = _template(members)
         mname = material_name(context, state, sname)
         alpha_key = None
         if any(it.masked and it.op_in_base for it in members):

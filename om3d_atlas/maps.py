@@ -8,6 +8,9 @@ material plays which role: node tree first, filename suffix as fallback.
 import os
 
 import bpy
+import numpy as np
+
+from . import compose
 
 # key, suffixes, colorspace, fill RGBA, is_normal, socket
 DEFAULT_TYPES = (
@@ -25,6 +28,11 @@ SOCKETS = {
     "ALPHA": ("Alpha",),
     "EMISSION": ("Emission Color", "Emission"),
 }
+
+
+# How a map is named in messages about a material's values.
+LABELS = {"BASE": "Base Color", "ORM": "Roughness/Metallic", "NORMAL": "Normal",
+          "ALPHA": "Alpha", "EMISSION": "Emission"}
 
 
 class MapType:
@@ -168,6 +176,52 @@ def base_alpha_node(material, found, types):
         if node is not None and node.image in feeding:
             return node
     return None
+
+
+def _upstream_nodes(socket):
+    """Every node that feeds *socket*, directly or through others."""
+    seen, todo = {}, [socket]
+    while todo:
+        for link in todo.pop().links:
+            node = link.from_node
+            if node.name not in seen:
+                seen[node.name] = node
+                todo += [i for i in node.inputs if i.is_linked]
+    return list(seen.values())
+
+
+def flat_value(material, mtype):
+    """What a material without a texture for this map shows there: ([r, g, b, a] as written
+    in the atlas, source). source is "" for a value set on the Principled node, "nodes" when
+    other nodes make it and "image" when a texture does; those can't be read, and get the
+    fill colour. None when the material has no such input."""
+    if mtype.socket not in SOCKETS or not material.node_tree:
+        return None
+    bsdf = _principled(material.node_tree)
+    socks = [bsdf.inputs[n] for n in SOCKETS[mtype.socket] if n in bsdf.inputs] if bsdf else []
+    if not socks:
+        return None
+    linked = [s for s in socks if s.is_linked]
+    source = ""
+    if linked:
+        fed = [n.type for s in linked for n in _upstream_nodes(s)]
+        source = "image" if "TEX_IMAGE" in fed else "nodes"
+    fill = list(mtype.fill)
+    if mtype.socket == "ORM":
+        rough, metal = (fill[1 + i] if s.is_linked else s.default_value for i, s in enumerate(socks))
+        return [1.0, rough, metal, 1.0], source
+    if linked or mtype.socket == "NORMAL":
+        return fill, source
+    if mtype.socket == "ALPHA":
+        return [socks[0].default_value] * 3 + [1.0], source
+    rgb = list(socks[0].default_value)[:3]
+    strength = bsdf.inputs.get("Emission Strength")
+    if mtype.socket == "EMISSION" and strength and not strength.is_linked and strength.default_value == 0:
+        rgb = [0.0, 0.0, 0.0]
+    value = np.array([[rgb + [1.0]]], np.float32)
+    if mtype.colorspace == "sRGB":
+        value = compose.linear_to_srgb(value)
+    return [float(x) for x in value[0, 0]], source
 
 
 def same_image(node):

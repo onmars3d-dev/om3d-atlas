@@ -126,7 +126,8 @@ class OM3D_AT_MapType(bpy.types.PropertyGroup):
     colorspace: bpy.props.EnumProperty(name="Colorspace", items=COLORSPACES)
     fill: bpy.props.FloatVectorProperty(name="Fill", size=4, subtype="COLOR", min=0, max=1,
                                         default=(0, 0, 0, 1),
-                                        description="Colour for empty tiles and materials without this map")
+                                        description=("Colour for the empty space in a sheet, and for a material whose "
+                                                     "value for this map comes from nodes Pack can't read"))
     is_normal: bpy.props.BoolProperty(name="Normal", description="Re-normalise after resampling")
     socket: bpy.props.EnumProperty(name="Socket", items=SOCKET_ITEMS,
                                    description="Principled input used to find this map in the node tree")
@@ -247,6 +248,7 @@ class OM3D_AT_Item(bpy.types.PropertyGroup):
     op_transparent: bpy.props.FloatProperty(default=-1)
     op_in_base: bpy.props.BoolProperty()    # transparency comes from the base colour's alpha
     warn: bpy.props.StringProperty()        # what Pack will leave behind, " | " separated
+    flat: bpy.props.StringProperty()        # JSON: values for the maps it has no texture for (maps.flat_value)
     op_note: bpy.props.StringProperty()
     roles: bpy.props.StringProperty()
     roles_raw: bpy.props.StringProperty()
