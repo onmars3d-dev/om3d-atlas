@@ -415,9 +415,11 @@ def problems(context):
             out.append(f"{os.path.basename(path)} is a texture this scene uses: "
                        "change the prefix, set name or output folder")
     names = {it.name for it in active}
-    out += _shared_mesh_conflicts(context, names)
+    users = _mesh_users(context)
+    out += _same_name_materials(users, names)
+    out += _shared_mesh_conflicts(users, names)
     # a change to linked data lasts until the file is closed, then it is gone
-    linked = sorted(o.name for objs in _mesh_users(context).values() for o in objs
+    linked = sorted(o.name for objs in users.values() for o in objs
                     if will_pack(o, names) and (o.library or o.data.library or o.override_library))
     if linked:
         out.append("Linked from another file (make it local, or leave its materials out): " + _names(linked))
@@ -513,9 +515,22 @@ def _mesh_users(context):
     return users
 
 
-def _shared_mesh_conflicts(context, packed_names):
+def _same_name_materials(users, packed_names):
+    """The list goes by name, but a linked material can have the name of another one."""
+    called = {}
+    for objs in users.values():
+        for m in (s.material for o in objs for s in o.material_slots):
+            if m and m.name in packed_names:
+                called.setdefault(m.name, set()).add(m)
+    return [f"Two materials are called {name} " +
+            ("(one is linked): rename the local one" if any(m.library is None for m in mats)
+             else "(both are linked): make one local and rename it")
+            for name, mats in sorted(called.items()) if len(mats) > 1]
+
+
+def _shared_mesh_conflicts(users, packed_names):
     out = []
-    for mesh, objs in _mesh_users(context).items():
+    for mesh, objs in users.items():
         sig = None
         for o in objs:
             s = tuple((sl.material.name if sl.material and sl.material.name in packed_names else None)

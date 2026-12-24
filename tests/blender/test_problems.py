@@ -7,7 +7,7 @@ from unittest import mock
 import bpy
 
 from om3d_atlas import imaging, layout, packer, record
-from scenes import GREEN, RED, SceneCase, flat, material, plane, write_png
+from scenes import GREEN, RED, SceneCase, flat, material, plane, shown, texture, write_png
 
 
 class ProblemCase(SceneCase):
@@ -27,15 +27,23 @@ class ProblemCase(SceneCase):
         self.refused()
         self.assertFalse(os.path.exists(self.out), "Pack wrote something")
 
-    def link(self, kind, *ids):
-        """Write datablocks to a library, clear the scene and link them back in."""
-        names, path = [i.name for i in ids], os.path.join(self.dir, "library.blend")
-        bpy.data.libraries.write(path, set(ids), fake_user=True)
+    def link(self, kind, *ids, name=""):
+        """Write each datablock to a library of its own, under *name* if given, clear the scene
+        and link them back in."""
+        libraries = []
+        for n, i in enumerate(ids):
+            was, i.name = i.name, name or i.name
+            libraries.append((i.name, os.path.join(self.dir, f"library{n}.blend")))
+            bpy.data.libraries.write(libraries[n][1], {i}, fake_user=True)
+            i.name = was
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.use_scene()
-        with bpy.data.libraries.load(path, link=True) as (_there, here):
-            setattr(here, kind, names)
-        return getattr(here, kind)
+        linked = []
+        for name, path in libraries:
+            with bpy.data.libraries.load(path, link=True) as (_there, here):
+                setattr(here, kind, [name])
+            linked += getattr(here, kind)
+        return linked
 
 
 class MaterialNameTaken(ProblemCase):
@@ -70,6 +78,42 @@ class MaterialNameTaken(ProblemCase):
         atlas = body.material_slots[0].material
         self.assertEqual((atlas.name, atlas.library), ("M_Knight_Main", None))
         self.assertIsNotNone(linked.library)
+
+
+class TwoMaterialsWithOneName(ProblemCase):
+    """Blender allows it when one of them is linked. Atlas goes by the name."""
+
+    def setUp(self):
+        super().setUp()
+        linked, = self.link("materials", material("Metal", D=self.image("Green_D", GREEN)))
+        self.local = material("Metal", D=self.image("Red_D", RED))
+        self.assertEqual((self.local.name, linked.name), ("Metal", "Metal"))
+        self.red, self.green = plane("Red", self.local), plane("Green", linked, x=2)
+        self.plan()
+
+    def test_they_block(self):
+        self.problem("Two materials are called Metal", "rename the local one")
+        self.check_nothing_written()
+
+    def test_with_another_name_each_keeps_its_texture(self):
+        self.local.name = "Metal red"
+        self.pack()
+        for obj, colour in ((self.red, RED), (self.green, GREEN)):
+            self.assertColour(shown(obj, texture(obj.material_slots[0].material, "D")), colour)
+
+    def test_left_out_they_do_not_block(self):
+        plane("Body", material("Body", D=self.image("Body_D", RED)), x=4)
+        self.plan()
+        self.item("Metal").exclude = True
+        self.assertEqual(self.problems(), [])
+
+    def test_both_linked(self):
+        two = self.link("materials", material("A", D=self.image("Red_D", RED)),
+                        material("B", D=self.image("Green_D", GREEN)), name="Steel")
+        for i, mat in enumerate(two):
+            plane(f"P{i}", mat, x=i)
+        self.plan()
+        self.problem("Two materials are called Steel", "make one local")
 
 
 class SetNamesThatDifferOnlyByCase(ProblemCase):
