@@ -256,11 +256,13 @@ def _no_normal_map(node):
     return strength == 0 or all(abs(c - flat) < 0.01 for c, flat in zip(colour, (0.5, 0.5, 1.0)))
 
 
-def flat_value(material, mtype):
+def flat_value(material, mtype, packed=()):
     """What a material without a texture for this map shows there: ([r, g, b, a] as written
     in the atlas, source). source is "" for a value set on the Principled node, "nodes" when
-    other nodes make it and "image" when a texture does; those can't be read, and get the
-    fill colour. None when the material has no such input."""
+    other nodes make it, "map" when a texture does that is packed as another map and "image" for
+    any other texture; those can't be read, and get the fill colour. None when the material has no
+    such input.
+    packed: the images that are packed for the material."""
     if mtype.socket not in SOCKETS or not material.node_tree:
         return None
     bsdf = _principled(material.node_tree)
@@ -268,10 +270,12 @@ def flat_value(material, mtype):
     if not socks:
         return None
     linked = [s for s in socks if s.is_linked]
+    if mtype.socket == "EMISSION" and emission_strength(material) == 0:
+        return [0.0, 0.0, 0.0, 1.0], ""
     source = ""
     if linked:
-        fed = [n.type for s in linked for n in _upstream_nodes(s)]
-        source = "image" if "TEX_IMAGE" in fed else "nodes"
+        images = [n.image for s in linked for n in _upstream_nodes(s) if n.type == "TEX_IMAGE"]
+        source = "nodes" if not images else "map" if all(i in packed for i in images) else "image"
         if mtype.socket == "NORMAL" and _no_normal_map(linked[0].links[0].from_node):
             source = ""
     fill = list(mtype.fill)
@@ -282,11 +286,7 @@ def flat_value(material, mtype):
         return fill, source
     if mtype.socket == "ALPHA":
         return [socks[0].default_value] * 3 + [1.0], source
-    rgb = list(socks[0].default_value)[:3]
-    strength = bsdf.inputs.get("Emission Strength")
-    if mtype.socket == "EMISSION" and strength and not strength.is_linked and strength.default_value == 0:
-        rgb = [0.0, 0.0, 0.0]
-    value = np.array([[rgb + [1.0]]], np.float32)
+    value = np.array([[list(socks[0].default_value)[:3] + [1.0]]], np.float32)
     if mtype.colorspace == "sRGB":
         value = imaging.linear_to_srgb(value)
     return [float(x) for x in value[0, 0]], source
@@ -376,12 +376,14 @@ def setups(material, shown, types):
     shown: {key: image node} of the maps that are packed and plugged in."""
     out, bsdf = _output(material.node_tree), _principled(material.node_tree)
     inputs = {s.name: s for s in bsdf.inputs if s.enabled} if bsdf else {}
-    words = {(shown[t.key].image, output): [t.socket if t.socket in SOCKETS else t.key, output]
-             for t in types if t.key in shown for output in ("Color", "Alpha")}
-    # Pack puts all transparency in one place, whether it came from an opacity map or from a texture's alpha
-    in_alpha = {k: USUAL["ALPHA"] if k[1] == "Alpha" or word[0] == "ALPHA" else word for k, word in words.items()}
 
-    def told(sockets, words=words):
+    def told(sockets, own=None):
+        """own: the map these sockets are for. One image can be two maps, such as colour and emission."""
+        words = {(shown[t.key].image, output): [t.socket if t.socket in SOCKETS else t.key, output]
+                 for t in [*reversed(types), own] if t and t.key in shown for output in ("Color", "Alpha")}
+        if own and own.socket == "ALPHA":
+            # Pack puts all transparency in one place, from an opacity map or from a texture's alpha
+            words.update((k, USUAL["ALPHA"]) for k, word in words.items() if k[1] == "Alpha" or word[0] == "ALPHA")
         lists = [_describe(s, words, bsdf) for s in sockets]
         return None if None in lists else sum(lists, [])
 
@@ -389,7 +391,7 @@ def setups(material, shown, types):
     for t in types:
         socks = [inputs[n] for n in SOCKETS.get(t.socket, ()) if n in inputs]
         if any(s.is_linked for s in socks):
-            parts[LABELS[t.socket]] = told(socks, in_alpha if t.socket == "ALPHA" else words)
+            parts[LABELS[t.socket]] = told(socks, t)
     layers = {}
     elsewhere = {n for names in SOCKETS.values() for n in names} | {"Emission Strength"}
     for name, sock in inputs.items():

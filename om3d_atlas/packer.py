@@ -242,7 +242,8 @@ def _scan(context):
         it.roles = ",".join(t.key for t in types if t.key in eff)
         # an opacity map that isn't plugged in is only here because the artist asked for it
         it.loose = ",".join(k for k in loose if k in eff and k not in opacity)
-        flat = {t.key: maps.flat_value(m, t) for t in types if t.key not in eff or t.key in loose}
+        packed = [n.image for n in eff.values()]
+        flat = {t.key: maps.flat_value(m, t, packed) for t in types if t.key not in eff or t.key in loose}
         it.flat = json.dumps({k: v for k, v in flat.items() if v})
         it.src_res = res
         td, obj = density.worst(st, res, state.include_hidden) if res else (None, "")
@@ -288,7 +289,7 @@ def _scan(context):
         other = _other_colour_space(m, eff, types)
         if other:
             warn.append("Color Space doesn't fit this kind of map, will look different: " + _names(other))
-        by_texture = any(flat.get(k) and flat[k][1] == "image" for k in opacity)
+        by_texture = any(flat.get(k) and flat[k][1] in {"map", "image"} for k in opacity)
         if op_node is None and alpha_node is None and by_texture:
             warn.append("Alpha comes from a texture packed as another map, comes out solid")
         it.warn = " | ".join(warn)
@@ -609,11 +610,17 @@ def _value_warnings(set_name, members, types):
         label = maps.LABELS.get(t.socket)
         have = {it.name: flats[it.name][t.key] for it in members if t.key in flats[it.name]
                 and (t.key not in plugged or t.key not in it.roles.split(","))}
-        # a texture that isn't packed has its own warning
-        have = {n: (value, source) for n, (value, source) in have.items() if source != "image"}
+        # a texture that isn't packed has its own warning, and so has any texture that makes the Alpha
+        told = {"image", "map"} if t.socket == "ALPHA" else {"image"}
+        have = {n: (value, source) for n, (value, source) in have.items() if source not in told}
         by_nodes = [n for n, (_value, source) in have.items() if source]
+        shared = [n for n in by_nodes if have[n][1] == "map" and t.socket == "EMISSION"]
+        advice = [f"{n}: Emission uses the texture of another map and will look wrong: "
+                  "give it an image node of its own" for n in shared]
         if t.key in plugged:
-            out += [f"{n}: {label} comes from nodes, its tile gets the Fill colour" for n in by_nodes]
+            made = {"nodes": "nodes", "map": "the texture of another map"}
+            out += advice + [f"{n}: {label} comes from {made[have[n][1]]}, its tile gets the Fill colour"
+                             for n in by_nodes if n not in shared]
             for it in members:
                 off = t.socket == "EMISSION" and it.material and maps.emission_strength(it.material) == 0
                 if t.key in it.loose.split(",") and label and not off:
@@ -635,8 +642,8 @@ def _value_warnings(set_name, members, types):
             spread = max((max(c) - min(c) for c in zip(*values)), default=0.0)
             if (spread > 0.02 or (wired and values) or not all(maps.alike(w, wired[0]) for w in wired)
                     or any(power[n] is None and (source or any(v[:3])) for n, (v, source) in have.items())):
-                out.append(f"Set {set_name}: {label} differs and has no texture, "
-                           f"all get the one of {_template(members).name}")
+                out += advice or [f"Set {set_name}: {label} differs and has no texture, "
+                                  f"all get the one of {_template(members).name}"]
     return out
 
 
