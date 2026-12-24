@@ -699,10 +699,12 @@ def _ignore_opacity(nt, node, bsdf):
     nt.nodes.remove(node)
 
 
-def _make_material(name, template, found_template, images, types_by_key, masked=True, alpha_key=None):
+def _make_material(name, template, found_template, images, types_by_key, masked=True, alpha_key=None,
+                   alone=False):
     """Copy *template*, swap its images for the atlas ones, drop maps the set
     doesn't have (an ignored opacity map), add maps the template lacks.
-    alpha_key: the map whose alpha channel carries the set's transparency, if any."""
+    alpha_key: the map whose alpha channel carries the set's transparency, if any.
+    alone: no other material in the set, so the wiring for transparency is right as it is."""
     old = _own_material(name)
     if old is not None:
         if old.users:
@@ -758,17 +760,21 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
             for l in list(bsdf.inputs["Alpha"].links):
                 nt.links.remove(l)
             bsdf.inputs["Alpha"].default_value = 1.0
-    elif alpha_key in images and not any(
-            n.type == "TEX_IMAGE" and n.outputs["Color"].is_linked and n.image == images.get(k)
-            for k, t in types_by_key.items() if t.socket == "ALPHA" for n in nt.nodes):
-        # transparency lives in this map's alpha, there is no opacity sheet that has it as well;
-        # a template that was opaque has no link for it
-        bsdf = maps._principled(nt)
-        node = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image == images[alpha_key]), None)
-        # nor when a Mix Shader reads this alpha already: the tiles would be transparent twice
-        if (bsdf is not None and node is not None and not bsdf.inputs["Alpha"].is_linked
-                and maps.see_through(mat, {alpha_key: node}) != "map"):
-            nt.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
+        return mat
+    # The set's transparency is in the opacity sheet, or else in the alpha of the alpha_key map.
+    # A template that was opaque, or had its opacity map unplugged, has no link for it
+    sheet = next((k for k in images if types_by_key[k].socket == "ALPHA"), None)
+    key = sheet or alpha_key
+    nodes = [n for n in nt.nodes if n.type == "TEX_IMAGE" and key in images and n.image == images[key]]
+    bsdf = maps._principled(nt)
+    if alone or bsdf is None or not nodes or bsdf.inputs["Alpha"].is_linked:
+        return mat
+    if sheet:
+        if not any(o.is_linked for n in nodes for o in n.outputs):
+            nt.links.new(nodes[0].outputs["Color"], bsdf.inputs["Alpha"])
+    # not when a Mix Shader reads this alpha already: the tiles would be transparent twice
+    elif maps.see_through(mat, {key: nodes[0]}) != "map":
+        nt.links.new(nodes[0].outputs["Alpha"], bsdf.inputs["Alpha"])
     return mat
 
 
@@ -961,7 +967,8 @@ def pack(context, progress=None):
         if any(it.masked and it.op_in_base for it in members):
             alpha_key = next((k for k in roles if types_by_key[k].socket == "BASE"), None)
         mat = _make_material(mname, template.material, every[template.name], images, types_by_key,
-                             masked=any(it.masked for it in members), alpha_key=alpha_key)
+                             masked=any(it.masked for it in members), alpha_key=alpha_key,
+                             alone=len(members) == 1)
         if strength is not None:
             _set_emission_strength(mat, strength)
         record.tag_atlas_material(mat, sname)

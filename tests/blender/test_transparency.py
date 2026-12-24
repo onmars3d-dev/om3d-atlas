@@ -395,6 +395,15 @@ class HairNextToACape(TransparencyCase):
         self.assertTransparent(self.hair)
         self.assertEqual(shown(self.hair, texture(atlas, "D"), *CLEAR)[3], 1.0)
 
+    def test_both_stay_transparent_when_the_template_has_its_opacity_map_unplugged(self):
+        leaf = material("Leaf", D=self.image("Leaf_D", RED), N=self.image("Leaf_N", (128, 128, 255), "Non-Color"))
+        add_texture(leaf, texture(self.cape.material_slots[0].material, "OP").image, "OP")
+        plane("Leaf", leaf, x=4)
+        self.pack()
+        self.assertEqual(len({it.set_name for it in self.state.items}), 1)
+        self.assertTransparent(self.hair)
+        self.assertLess(self.alpha(self.cape, SOLID), 0.05)
+
     def test_a_card_forced_opaque_stays_solid(self):
         self.plan()
         self.item("Hair").op_mode = "OPAQUE"
