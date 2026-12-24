@@ -51,6 +51,10 @@ def _rescan(self, context):
         packer.scan(context)
 
 
+def _in_this_scene(self, collection):
+    return collection in self.id_data.collection.children_recursive
+
+
 def _isolate_changed(self, context):
     if self.isolate:
         packer.isolate_apply(context)
@@ -282,6 +286,10 @@ class OM3D_AT_Result(bpy.types.PropertyGroup):
 
 
 class OM3D_AT_State(bpy.types.PropertyGroup):
+    collection: bpy.props.PointerProperty(
+        name="Collection", type=bpy.types.Collection, poll=_in_this_scene, update=_rescan,
+        description=("Pack only the objects in this collection and in the ones inside it. "
+                     "Empty = every object in the scene, hidden ones too"))
     prefix: bpy.props.StringProperty(name="Prefix", description=TIP_PREFIX)
     suffix: bpy.props.StringProperty(name="Suffix", description=TIP_SUFFIX)
     max_size: bpy.props.EnumProperty(name="Max Atlas", items=SIZES, default="4096", update=_relayout,
@@ -324,7 +332,8 @@ class OM3D_AT_State(bpy.types.PropertyGroup):
 class OM3D_OT_atlas_scan(bpy.types.Operator):
     bl_idname = "om3d.atlas_scan"
     bl_label = "Scan Materials"
-    bl_description = "Find every material on visible-layer meshes, its maps, its opacity and its worst texel density"
+    bl_description = ("Find every material in the collection, or in the whole scene, "
+                      "with its maps, opacity and worst texel density")
     bl_options = {"REGISTER"}
 
     @classmethod
@@ -336,7 +345,8 @@ class OM3D_OT_atlas_scan(bpy.types.Operator):
 
     def execute(self, context):
         n = packer.scan(context)
-        self.report({"INFO"}, f"{n} materials")
+        only = context.scene.om3d_atlas.collection
+        self.report({"INFO"}, f"{n} materials in {only.name}" if only else f"{n} materials")
         return {"FINISHED"}
 
 
@@ -761,6 +771,7 @@ class OM3D_PT_atlas_1_scan(_AtlasStep, bpy.types.Panel):
         if not ok:
             return
         col = layout.column()
+        col.prop(state, "collection")
         col.operator("om3d.atlas_scan", icon="VIEWZOOM")
         col.prop(state, "include_hidden")
         if len(state.items):

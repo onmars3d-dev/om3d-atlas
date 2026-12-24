@@ -40,7 +40,11 @@ def source_uv(mesh):
 
 
 def mesh_objects(context):
-    return [o for o in context.view_layer.objects if o.type == "MESH" and o.data.polygons]
+    """The meshes to pack: those in the collection picked in step 1, or in the whole view layer."""
+    only = context.scene.om3d_atlas.collection
+    inside = set(only.all_objects) if only else None
+    return [o for o in context.view_layer.objects
+            if o.type == "MESH" and o.data.polygons and (inside is None or o in inside)]
 
 
 def gather(context, materials):

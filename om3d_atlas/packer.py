@@ -602,23 +602,24 @@ def _shared_mesh_conflicts(users, packed_names):
 # Show only packed objects
 # --------------------------------------------------------------------------
 
-def _packed_material_names(state):
-    return {it.name for it in state.items if not it.exclude}
-
-
 def will_pack(obj, names):
     return obj.type == "MESH" and any(s.material and s.material.name in names for s in obj.material_slots)
+
+
+def objects_to_pack(context):
+    """Every object Pack would change, those elsewhere that share a mesh included."""
+    names = {it.name for it in context.scene.om3d_atlas.items if not it.exclude}
+    return {o for objs in _mesh_users(context).values() for o in objs if will_pack(o, names)}
 
 
 def isolate_apply(context):
     """Hide every visible object that won't be packed; remember them for restore."""
     scene = context.scene
-    state = scene.om3d_atlas
     isolate_restore(context)
-    names = _packed_material_names(state)
+    packed = objects_to_pack(context)
     hidden = []
     for o in context.view_layer.objects:
-        if not o.hide_get() and not will_pack(o, names):
+        if not o.hide_get() and o not in packed:
             o.hide_set(True)
             hidden.append(o.name)
     scene[P_ISOLATED] = json.dumps(hidden)
@@ -1080,13 +1081,14 @@ def preview_colors(context):
                        if not it.exclude and it.set_name.strip()}
     order = [st.name for st in state.sets]
     colour = {n: PALETTE[i % len(PALETTE)] for i, n in enumerate(order)}
+    packed = set(record.packed_objects()) or objects_to_pack(context)
     count = 0
     for obj in context.view_layer.objects:
         if obj.type != "MESH":
             continue
         if P_COLOR not in obj:
             obj[P_COLOR] = list(obj.color)
-        sname = _set_of_object(obj, set_by_material)
+        sname = _set_of_object(obj, set_by_material) if obj in packed else None
         rgb = colour.get(sname, OTHER) if sname else OTHER
         obj.color = (rgb[0], rgb[1], rgb[2], 1.0)
         count += 1 if sname else 0

@@ -16,7 +16,7 @@ Blender 4.2 or newer (developed on 5.2).
 
 The panel walks through six steps. Later steps stay greyed out until Scan has run, and steps 2 to 4 lock while a pack is applied.
 
-1. **Scan.** Collects the materials in the scene and finds their maps.
+1. **Scan.** Collects the materials in the scene and finds their maps. Pick a Collection to pack only the objects in it. Leave it empty to pack the whole scene, hidden objects included.
 2. **Choose.** Eye toggle per material (excluded materials are left untouched), Show Only Packed Objects, opacity info, worst object and Ignore in density.
 3. **Name.** Prefix and Suffix with a live preview: `M_<Prefix>_<Set><Suffix>` and `T_<Prefix>_<Set><Suffix>_<Map>`.
 4. **Plan.** Max size, density target, padding, Fill Empty Space and Max Sets, then Auto Plan. One box per set (size, % used, opaque or masked, rename). Each row has the material, a tile dropdown and px/cm. Move a material to another set or a new one. Preview Colors, Material Preview and Layout Image sit under the sets. Preview Colors shows every object in the colour of its set, and Restore View puts the colours and shading back.
