@@ -250,6 +250,7 @@ class OM3D_AT_Item(bpy.types.PropertyGroup):
     warn: bpy.props.StringProperty()        # what Pack will leave behind, " | " separated
     flat: bpy.props.StringProperty()        # JSON: values for the maps it has no texture for (maps.flat_value)
     lost: bpy.props.StringProperty()        # textures that show in the material but aren't packed
+    see_through: bpy.props.StringProperty()     # by a Transparent BSDF, which isn't packed (maps.see_through)
     op_note: bpy.props.StringProperty()
     roles: bpy.props.StringProperty()
     roles_raw: bpy.props.StringProperty()

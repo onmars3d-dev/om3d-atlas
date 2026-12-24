@@ -261,6 +261,7 @@ def _scan(context):
             warn.append("Alpha comes from a texture packed as another map, comes out solid")
         it.warn = " | ".join(warn)
         it.lost = _names(sorted({n.image.name for n in maps.in_use(m, rest)}))
+        it.see_through = maps.see_through(m, found) if op_node is None else ""
         it.uv_error = bool(out or no_uv or udim_err or other_uv or no_data)
         it.udim = bool(udim)
         if not found:
@@ -477,6 +478,7 @@ def warnings(context):
             what = (f"all its objects will use {top.lost}" if top.lost
                     else ", ".join(f"{it.name} loses {it.lost}" for it in losers[:3]))
             out.append(f"Set {name} will look wrong: {what}")
+        out += _transparent_warnings(name, members)
         out += _value_warnings(name, members, map_types(context))
     return out
 
@@ -484,6 +486,20 @@ def warnings(context):
 def _template(members):
     """The item whose material a set's atlas material is copied from: the one with most maps."""
     return max(members, key=lambda it: len(it.roles.split(",")) if it.roles else 0)
+
+
+def _transparent_warnings(set_name, members):
+    """Transparency made with a Transparent BSDF instead of the Alpha input. Pack doesn't read
+    it: only what the template has is still there, and then every object in the set gets it."""
+    top = _template(members)
+    solid = [it.name for it in members if it.see_through == "map" or (it.see_through and not top.see_through)]
+    out = []
+    if solid:
+        out.append(f"{_names(solid)}: transparency from a Transparent BSDF comes out solid, "
+                   "use the Alpha input of the Principled BSDF")
+    if top.see_through == "other" and len(members) > 1:
+        out.append(f"Set {set_name} will look wrong: all its objects get the Transparent BSDF of {top.name}")
+    return out
 
 
 def _value_warnings(set_name, members, types):

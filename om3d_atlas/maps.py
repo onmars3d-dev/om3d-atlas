@@ -201,6 +201,21 @@ def _upstream_nodes(socket):
     return list(seen.values())
 
 
+def see_through(material, found):
+    """Whether a Transparent BSDF makes the material see-through, which Pack doesn't read:
+    "" no, "map" where the alpha of a packed map says so (the atlas gets no alpha for it, so it
+    comes out solid), "other" by a value or something else (an atlas copy of it still has that)."""
+    out = _output(material.node_tree) if material.node_tree else None
+    nodes = _upstream_nodes(out.inputs["Surface"]) if out else []
+    if not any(n.type == "BSDF_TRANSPARENT" for n in nodes):
+        return ""
+    packed = {n.image for n in found.values()}
+    for mix in (n for n in nodes if n.type == "MIX_SHADER"):
+        if any(n.image in packed and output == "Alpha" for n, _, output in _upstream_images(mix.inputs[0])):
+            return "map"
+    return "other"
+
+
 def in_use(material, nodes):
     """Those of *nodes* that reach the material output, so removing or swapping them shows."""
     out = _output(material.node_tree) if material.node_tree else None

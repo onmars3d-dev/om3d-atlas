@@ -127,6 +127,83 @@ class AlphaInAnotherMap(TransparencyCase):
         self.assertEqual([w for w in self.warnings() if "solid" in w], [])
 
 
+class TransparentBsdf(TransparencyCase):
+    """Hair and glass made with a Mix Shader and a Transparent BSDF, the way it was done before
+    the Principled BSDF had an Alpha input. Pack doesn't read that."""
+
+    def card(self, name="Hair", factor=None, wired=True, x=0.0, **maps):
+        """factor: (image or map label, output) for the Mix Shader, or None for a plain value."""
+        mat = material(name, D=self.image(name + "_D", half_clear((200, 180, 60))), **maps)
+        nt = mat.node_tree
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(nt.nodes.new("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[1])
+        nt.links.new(bsdf(mat).outputs[0], mix.inputs[2])
+        if factor:
+            source, output = factor
+            node = texture(mat, source) if isinstance(source, str) else add_texture(mat, source)
+            nt.links.new(node.outputs[output], mix.inputs[0])
+        if wired:
+            nt.links.new(mix.outputs[0], next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL").inputs[0])
+        return plane(name, mat, x=x)
+
+    def body(self):
+        normal = self.image("Body_N", (128, 128, 255), "Non-Color")
+        return plane("Body", material("Body", D=self.image("Body_D", RED), N=normal), x=2)
+
+    def said(self):
+        self.plan()
+        return [w for w in self.warnings() if "Transparent BSDF" in w]
+
+    def check_lost(self):
+        said = self.said()
+        self.assertEqual(len(said), 1, self.warnings())
+        self.assertIn("Hair", said[0])
+        self.assertIn("solid", said[0])
+
+    def test_the_alpha_of_the_colour_texture_comes_out_solid(self):
+        card = self.card(factor=("D", "Alpha"))
+        self.check_lost()
+        self.pack()                                     # and it does
+        node = texture(card.material_slots[0].material, "D")
+        self.assertEqual(shown(card, node, *CLEAR)[3], 1.0)
+
+    def test_the_same_through_a_second_node_with_that_texture(self):
+        mat = self.card().material_slots[0].material
+        twin = add_texture(mat, texture(mat, "D").image)
+        mix = next(n for n in mat.node_tree.nodes if n.type == "MIX_SHADER")
+        mat.node_tree.links.new(twin.outputs["Alpha"], mix.inputs[0])
+        self.check_lost()
+
+    def test_a_plain_value_survives_when_the_material_has_a_set_of_its_own(self):
+        self.card()
+        self.assertEqual(self.said(), [])
+
+    def test_a_plain_value_is_lost_next_to_a_material_with_more_maps(self):
+        self.body()
+        self.card()
+        self.check_lost()
+
+    def test_a_plain_value_spreads_when_the_others_have_fewer_maps(self):
+        self.body()
+        self.card("Glass", N=self.image("Glass_N", (128, 128, 255), "Non-Color"),
+                  ORM=self.image("Glass_ORM", (255, 20, 0), "Non-Color"))
+        said = self.said()
+        self.assertEqual(len(said), 1, self.warnings())
+        self.assertIn("all its objects", said[0])
+        self.assertIn("Glass", said[0])
+
+    def test_an_opacity_map_is_packed_and_gets_no_warning(self):
+        grey = half_clear((255, 255, 255))
+        grey[:, :32] = 0
+        self.card(factor=(self.image("Hair_OP", grey[..., :3], "Non-Color"), "Color"))
+        self.assertEqual(self.said(), [])
+        self.assertTrue(self.item("Hair").masked)
+
+    def test_a_transparent_bsdf_that_does_not_reach_the_output_does_not_count(self):
+        self.card(factor=("D", "Alpha"), wired=False)
+        self.assertEqual(self.said(), [])
+
+
 class RenamedOpacityMap(TransparencyCase):
     """In the preferences the opacity map is called A instead of OP, as some studios do."""
 
