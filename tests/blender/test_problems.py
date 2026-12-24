@@ -72,6 +72,31 @@ class MaterialNameTaken(ProblemCase):
         self.assertIsNotNone(linked.library)
 
 
+class SetNamesThatDifferOnlyByCase(ProblemCase):
+    """On Windows T_Knight_Body_D and T_Knight_body_D are one file."""
+
+    def setUp(self):
+        super().setUp()
+        plane("A", material("A", D=self.image("A_D", RED)))
+        plane("B", material("B", D=self.image("B_D", GREEN)), x=2)
+        self.plan()
+        self.item("A").set_name = "Body"
+
+    def test_two_spellings_block(self):
+        self.item("B").set_name = "body"
+        self.problem("Body", "body", "rename one")
+        self.check_nothing_written()
+
+    def test_one_spelling_does_not(self):
+        self.item("B").set_name = "Body "       # a space at the end is dropped anyway
+        self.assertEqual(self.problems(), [])
+
+    def test_an_excluded_material_does_not_count(self):
+        self.item("B").set_name = "body"
+        self.item("B").exclude = True
+        self.assertEqual(self.problems(), [])
+
+
 class OutputFolder(ProblemCase):
     """These tests only ask, they never pack: a bad path would be written somewhere else."""
 

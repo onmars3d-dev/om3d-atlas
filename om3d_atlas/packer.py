@@ -397,7 +397,14 @@ def problems(context):
             out.append(f"{it.name}: set {it.set_name} does not fit {state.max_size}")
         if it.uv_error:
             out.append(f"{it.name}: {it.note}")
-    for sname in [] if packed else sorted({it.set_name.strip() for it in active} - {""}):
+    set_names = sorted({it.set_name.strip() for it in active} - {""})
+    spelled = {}
+    for sname in set_names:
+        spelled.setdefault(sname.lower(), []).append(sname)
+    for same in spelled.values():
+        if len(same) > 1:       # one file on Windows and macOS, so the second set would replace the first
+            out.append(f"Sets {' and '.join(same)} differ only by case: rename one")
+    for sname in [] if packed else set_names:
         mname = material_name(context, state, sname)
         old = _own_material(mname)
         if old is not None and old.users:
