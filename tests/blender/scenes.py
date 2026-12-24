@@ -17,8 +17,10 @@ RED, GREEN, BLUE = (200, 30, 30), (30, 200, 30), (30, 30, 200)
 
 
 def write_png(path, arr):
-    """Write (h, w, channels) uint8 values to a PNG exactly. Row 0 is the bottom, as in Blender."""
-    a = np.asarray(arr, np.uint8)[::-1]
+    """Write (h, w, channels) uint8 or uint16 values to a PNG exactly. Row 0 is the bottom, as
+    in Blender."""
+    a = np.asarray(arr)[::-1]
+    a = a.astype(">u2" if a.dtype == np.uint16 else np.uint8)
     h, w, c = a.shape
     data = b"".join(b"\0" + row.tobytes() for row in a)
 
@@ -27,7 +29,7 @@ def write_png(path, arr):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as fh:
         fh.write(b"\x89PNG\r\n\x1a\n"
-                 + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, {1: 0, 3: 2, 4: 6}[c], 0, 0, 0))
+                 + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8 * a.itemsize, {1: 0, 3: 2, 4: 6}[c], 0, 0, 0))
                  + chunk(b"IDAT", zlib.compress(data, 1)) + chunk(b"IEND", b""))
     return path
 

@@ -37,6 +37,7 @@
 - Two sets whose names differ only by upper or lower case, such as Body and body, stop Pack. On Windows they are the same file, so before, the second set's textures replaced the first one's.
 - Two different materials with the same name, which happens when one is linked from another file, stop Pack with a message. Before, Pack counted them as one and the second got the texture of the first.
 - Revert brings back pinned UVs, and the UV map you were editing is active again instead of the one for render. The map for the clone brush comes back too.
+- 16-bit colour textures with transparency, such as hair cards, keep their colour where they are partly transparent. Blender holds them multiplied by their alpha, so the edges came out dark in the atlas. The colour under fully transparent pixels is kept too, which avoids dark fringes in a game engine.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).

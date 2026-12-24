@@ -75,6 +75,13 @@ def linear_to_srgb(a):
     return a
 
 
+def unpremultiply(a):
+    """Undo a colour that was multiplied by its alpha, in place. Where alpha is 0 it stays."""
+    alpha = a[..., 3:4]
+    np.divide(a[..., :3], alpha, out=a[..., :3], where=alpha > 0)
+    return a
+
+
 def alpha_as_grey(a):
     """Turn a texture into an opacity map of its own alpha, in place."""
     a[..., :3] = a[..., 3:4]

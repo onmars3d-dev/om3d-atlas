@@ -52,26 +52,44 @@ def file_paths(image):
     return [p for p in (_tile_file(image, t) for t in tiles) if p]
 
 
+def _premultiplied(image):
+    """True when Blender holds the colour multiplied by the alpha, as it does for 16-bit and
+    float images. Not for data, or when the alpha is set to Channel Packed or None."""
+    return (image.is_float and image.channels == 4 and image.alpha_mode in {"STRAIGHT", "PREMUL"}
+            and not image.colorspace_settings.is_data)
+
+
 def load_source(image, tile=(0, 0), as_srgb=False):
-    """(pixels, channels) of a source texture. For a UDIM (TILED) image, Image.pixels only
-    holds the first tile, so the tile file the material's UVs point at is loaded instead.
+    """(pixels, channels) of a source texture, its colour not multiplied by its alpha. For a
+    UDIM (TILED) image, Image.pixels only holds the first tile, so the tile file the material's
+    UVs point at is loaded instead.
 
     as_srgb: the pixels are going into an 8-bit sRGB sheet. A 16-bit or float source is
     held by Blender as linear values, so it is encoded here; an 8-bit one already is."""
-    if image.source != "TILED":
-        a = load(image)
-        return (compose.linear_to_srgb(a) if as_srgb and image.is_float else a), image.channels
-    path = tile_path(image, tile)
-    if path is None:
-        raise RuntimeError(f"{image.name}: UDIM tile {udim_number(tile)} not found on disk")
-    tmp = bpy.data.images.load(path, check_existing=False)
+    src, tmp = image, None
     try:
-        tmp.colorspace_settings.name = image.colorspace_settings.name
-        tmp.alpha_mode = image.alpha_mode
-        a = load(tmp)
-        return (compose.linear_to_srgb(a) if as_srgb and tmp.is_float else a), tmp.channels
+        if image.source == "TILED":
+            path = tile_path(image, tile)
+            if path is None:
+                raise RuntimeError(f"{image.name}: UDIM tile {udim_number(tile)} not found on disk")
+            src = tmp = bpy.data.images.load(path, check_existing=False)
+            tmp.colorspace_settings.name = image.colorspace_settings.name
+            tmp.alpha_mode = image.alpha_mode
+        if _premultiplied(src) and src.alpha_mode == "STRAIGHT" and src.source == "FILE" and not src.is_dirty:
+            # read the file as it is: dividing by alpha can't bring back the colour where alpha is 0
+            tmp = tmp or image.copy()
+            tmp.alpha_mode = "CHANNEL_PACKED"
+            if tmp.size[0]:         # 0 when the file is gone and only Blender still holds the pixels
+                src = tmp
+        a, channels, linear, multiplied = load(src), src.channels, src.is_float, _premultiplied(src)
     finally:
-        bpy.data.images.remove(tmp)
+        if tmp is not None:
+            bpy.data.images.remove(tmp)
+    if multiplied:
+        compose.unpremultiply(a)
+    if as_srgb and linear:
+        compose.linear_to_srgb(a)
+    return a, channels
 
 
 def folder_problem(output_dir):

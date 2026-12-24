@@ -181,6 +181,14 @@ class LinearToSrgb(unittest.TestCase):
         np.testing.assert_allclose(compose.linear_to_srgb(a)[0, 0], [0.0, 1.0, 1.0, 1.0], atol=1e-5)
 
 
+class Unpremultiply(unittest.TestCase):
+    def test_colour_is_divided_by_alpha_where_there_is_any(self):
+        a = np.array([[[0.4, 0.3, 0.2, 0.5], [0.8, 0.6, 0.4, 1.0], [0.1, 0.1, 0.1, 0.0]]], np.float32)
+        out = compose.unpremultiply(a)
+        np.testing.assert_allclose(out, [[[0.8, 0.6, 0.4, 0.5], [0.8, 0.6, 0.4, 1.0], [0.1, 0.1, 0.1, 0.0]]],
+                                   atol=1e-6)
+
+
 class OpacityFromAlpha(unittest.TestCase):
     def test_the_alpha_becomes_the_colour_and_the_map_is_solid(self):
         a = numbered(4)

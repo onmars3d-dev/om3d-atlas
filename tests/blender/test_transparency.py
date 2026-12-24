@@ -4,8 +4,9 @@ import os
 
 import addon_utils
 import bpy
+import numpy as np
 
-from om3d_atlas import maps
+from om3d_atlas import imaging, maps
 from scenes import RED, SceneCase, add_texture, bsdf, flat, material, plane, shown, texture, write_png
 
 CLEAR, SOLID = (0.25, 0.5), (0.75, 0.5)     # (u, v) on the two halves of a half-clear texture
@@ -170,3 +171,75 @@ class EditedOpacityMap(TransparencyCase):
         self.assertAlmostEqual(self.item("Leaf").op_transparent, 50.0, delta=1.0)
         self.pack()
         self.assertTransparent(leaf)
+
+
+class SixteenBitWithAlpha(TransparencyCase):
+    """Blender multiplies the colour of a 16-bit texture by its alpha when it loads one."""
+
+    HAIR = (0.8, 0.6, 0.4)
+
+    def file(self, name, dtype=np.uint16, colour=HAIR):
+        """Half transparent on the left, fully transparent on the right, one colour all over."""
+        a = np.empty((64, 64, 4))
+        a[:] = (*colour, 0.5)
+        a[:, 32:, 3] = 0
+        return write_png(os.path.join(self.dir, "src", name + ".png"),
+                         np.round(a * np.iinfo(dtype).max).astype(dtype))
+
+    def check(self, image, tile=(0, 0), clear=HAIR):
+        """What goes into the sheet for the two halves of the image."""
+        self.assertEqual(image.size[:], (64, 64))
+        a, channels = imaging.load_source(image, tile, as_srgb=True)
+        self.assertEqual(channels, 4)
+        np.testing.assert_allclose(a[32, 16], (*self.HAIR, 0.5), atol=0.01)
+        np.testing.assert_allclose(a[32, 48], (*clear, 0.0), atol=0.01)
+
+    def test_the_colour_is_the_one_in_the_file(self):
+        for dtype in (np.uint8, np.uint16):
+            for mode in ("STRAIGHT", "CHANNEL_PACKED"):
+                with self.subTest(dtype=dtype.__name__, mode=mode):
+                    image = bpy.data.images.load(self.file(dtype.__name__, dtype))
+                    image.alpha_mode = mode
+                    self.check(image)
+                    self.assertEqual(image.alpha_mode, mode)
+        self.assertEqual(len(bpy.data.images), 4, "a helper image was left behind")
+
+    def test_an_image_packed_in_the_blend(self):
+        image = bpy.data.images.load(self.file("packed"))
+        image.pack()
+        os.remove(image.filepath)
+        self.check(image)
+
+    def test_a_udim_tile(self):
+        self.file("Hair_D.1002")
+        image = bpy.data.images.load(self.file("Hair_D.1001"))
+        image.source = "TILED"
+        image.filepath = os.path.join(self.dir, "src", "Hair_D.<UDIM>.png")
+        self.check(image, tile=(1, 0))
+
+    def test_an_image_that_was_edited_in_blender(self):
+        # it can't be read again, and the colour where alpha is 0 is gone
+        image = bpy.data.images.load(self.file("edited"))
+        image.pixels[0] = 0.0
+        self.assertTrue(image.is_dirty)
+        self.check(image, clear=(0, 0, 0))
+
+    def test_an_image_whose_file_is_gone(self):
+        image = bpy.data.images.load(self.file("gone"))
+        image.pixels[0]             # Blender still holds it
+        os.remove(image.filepath)
+        self.check(image, clear=(0, 0, 0))
+
+    def test_a_premultiplied_file(self):
+        image = bpy.data.images.load(self.file("premul", colour=[c / 2 for c in self.HAIR]))
+        image.alpha_mode = "PREMUL"
+        self.check(image, clear=[c / 2 for c in self.HAIR])
+
+    def test_a_hair_card_through_pack(self):
+        mat = material("Hair", D=bpy.data.images.load(self.file("Hair_D")))
+        mat.node_tree.links.new(texture(mat, "D").outputs["Alpha"], bsdf(mat).inputs["Alpha"])
+        card = plane("Hair", mat)
+        self.pack()
+        node = texture(card.material_slots[0].material, "D")
+        for u, alpha in ((0.25, 0.5), (0.75, 0.0)):
+            np.testing.assert_allclose(shown(card, node, u), (*self.HAIR, alpha), atol=0.01)
