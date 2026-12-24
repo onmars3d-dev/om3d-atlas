@@ -831,8 +831,8 @@ class OM3D_PT_atlas_3_name(_AtlasStep, bpy.types.Panel):
         c = b.column(align=True)
         c.label(text="Preview", icon="SORTALPHA")
         c.label(text=packer.material_name(context, state, sets[0]))
-        c.label(text=packer.texture_name(context, state, sets[0], "D") + packer.EXT[state.file_format])
-        c.label(text=packer.texture_name(context, state, sets[0], "N") + packer.EXT[state.file_format])
+        for t in packer.map_types(context)[:2]:
+            c.label(text=packer.texture_name(context, state, sets[0], t.key) + packer.EXT[state.file_format])
 
 
 def _preview_row(layout, state):

@@ -17,7 +17,6 @@ P_COLOR = "om3d_atlas_color"      # object: original viewport colour before Prev
 BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # characters a file name can't hold
 
 EXT = {"TARGA": ".tga", "PNG": ".png"}
-OP_KEY = "OP"
 
 # While > 0, property update callbacks do nothing (scan writes many props at once).
 SUPPRESS = 0
@@ -88,11 +87,17 @@ def transparent_fraction(image, tile=(0, 0), channel=0):
     return _op_cache[key]
 
 
-def effective_found(it, found):
-    """Drop the OP map when the item is treated as opaque."""
-    if OP_KEY in found and not it.masked:
-        found = {k: v for k, v in found.items() if k != OP_KEY}
-    return found
+def _opacity_keys(types):
+    """Keys of the opacity maps in the map types table: OP, unless the artist renamed it."""
+    return [t.key for t in types if t.socket == "ALPHA"]
+
+
+def effective_found(it, found, types):
+    """Drop the opacity map when the item is treated as opaque."""
+    if it.masked:
+        return found
+    opacity = _opacity_keys(types)
+    return {k: v for k, v in found.items() if k not in opacity}
 
 
 # --------------------------------------------------------------------------
@@ -149,6 +154,7 @@ def _scan(context):
     state = context.scene.om3d_atlas
     keep = {it.name: (it.set_name, it.exclude, it.override, it.op_mode, it.plan_tile, it.plan_kind) for it in state.items}
     types = map_types(context)
+    opacity = _opacity_keys(types)
     p = prefs(context)
     solid_limit = (p.op_solid_threshold if p else 0.1) / 100.0
     mats = used_materials(context)
@@ -181,16 +187,16 @@ def _scan(context):
         # opacity: real transparency, or an OP map that is basically solid
         it.op_transparent = -1.0
         it.op_note = ""
-        alpha_node = None if OP_KEY in found else maps.base_alpha_node(m, found, types)
+        op_node = next((found[k] for k in opacity if k in found), None)
+        alpha_node = maps.base_alpha_node(m, found, types)
         it.op_in_base = alpha_node is not None
-        if OP_KEY in found or alpha_node is not None:
+        if op_node is not None or alpha_node is not None:
             what = "alpha" if alpha_node is not None else "OP map"
             try:
                 if alpha_node is not None:
                     frac = transparent_fraction(alpha_node.image, tile, channel=3)
                 else:
-                    frac = transparent_fraction(found[OP_KEY].image, tile,
-                                                maps.opacity_channel(m, found[OP_KEY]))
+                    frac = transparent_fraction(op_node.image, tile, maps.opacity_channel(m, op_node))
             except RuntimeError:
                 frac = 1.0
             it.op_transparent = frac * 100.0
@@ -205,7 +211,7 @@ def _scan(context):
                     it.op_note = f"{what[0].upper() + what[1:]} ignored: {100 - frac * 100:.2f}% solid"
         else:
             it.masked = False
-        eff = effective_found(it, found)
+        eff = effective_found(it, found, types)
         it.roles = ",".join(t.key for t in types if t.key in eff)
         flat = {t.key: maps.flat_value(m, t) for t in types if t.key not in eff}
         it.flat = json.dumps({k: v for k, v in flat.items() if v})
@@ -250,7 +256,8 @@ def _scan(context):
         deep = sorted({n.image.name for n in found.values() if n.image.is_float})
         if deep:
             warn.append("16-bit or float texture, the atlas is written 8-bit: " + _names(deep))
-        if OP_KEY not in found and alpha_node is None and (flat.get(OP_KEY) or [0, ""])[1] == "image":
+        by_texture = any(flat.get(k) and flat[k][1] == "image" for k in opacity)
+        if op_node is None and alpha_node is None and by_texture:
             warn.append("Alpha comes from a texture packed as another map, comes out solid")
         it.warn = " | ".join(warn)
         it.lost = _names(sorted({n.image.name for n in maps.in_use(m, rest)}))
@@ -825,7 +832,7 @@ def pack(context, progress=None):
     state.results.clear()
     for sname, members in sorted(sets.items()):
         size = set_size[sname]
-        found = {it.name: effective_found(it, maps.discover(it.material, types)[0]) for it in members}
+        found = {it.name: effective_found(it, maps.discover(it.material, types)[0], types) for it in members}
         roles = [k for k in order if any(k in f for f in found.values())]
         images = {}
         for key in roles:

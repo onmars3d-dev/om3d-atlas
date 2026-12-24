@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Transparency: wherever it is stored, it must still be there after Pack."""
 import os
+from types import SimpleNamespace
+from unittest import mock
 
 import addon_utils
 import bpy
 import numpy as np
 
-from om3d_atlas import imaging, maps
-from scenes import RED, SceneCase, add_texture, bsdf, flat, material, plane, shown, texture, write_png
+import om3d_atlas
+from om3d_atlas import imaging, maps, packer
+from scenes import (RED, Layout, SceneCase, add_texture, bsdf, flat, material, plane, shown, texture,
+                    write_png)
 
 CLEAR, SOLID = (0.25, 0.5), (0.75, 0.5)     # (u, v) on the two halves of a half-clear texture
 
@@ -121,6 +125,57 @@ class AlphaInAnotherMap(TransparencyCase):
         plane("B", mat, x=2)
         self.plan()
         self.assertEqual([w for w in self.warnings() if "solid" in w], [])
+
+
+class RenamedOpacityMap(TransparencyCase):
+    """In the preferences the opacity map is called A instead of OP, as some studios do."""
+
+    def setUp(self):
+        super().setUp()
+        types = maps.defaults()
+        next(t for t in types if t.key == "OP").key = "A"
+        patch = mock.patch.object(packer, "map_types", lambda context: types)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def leaf(self, mode="AUTO"):
+        grey = half_clear((255, 255, 255))
+        grey[:, :32] = 0
+        mat = material("Leaf", D=self.image("Leaf_D", RED), OP=self.image("Leaf_OP", grey[..., :3], "Non-Color"))
+        obj = plane("Leaf", mat)
+        self.plan()
+        self.item("Leaf").op_mode = mode
+        return obj
+
+    def test_a_leaf_stays_transparent(self):
+        obj = self.leaf()
+        self.assertTrue(self.item("Leaf").masked)
+        self.assertAlmostEqual(self.item("Leaf").op_transparent, 50.0, delta=1.0)
+        self.pack()
+        self.assertTransparent(obj)
+        self.assertEqual(sorted(os.listdir(self.out)), ["T_Knight_Masked_A.tga", "T_Knight_Masked_D.tga"])
+
+    def test_forced_opaque_it_is_left_out(self):
+        obj = self.leaf("OPAQUE")
+        self.pack()
+        self.assertEqual(self.alpha(obj, CLEAR), 1.0)
+        self.assertEqual(os.listdir(self.out), ["T_Knight_Main_D.tga"])
+
+    def test_an_alpha_that_comes_from_another_map_is_reported(self):
+        orm = self.image("Leaf_ORM", half_clear((255, 200, 0)), "Non-Color")
+        mat = material("Leaf", D=self.image("Leaf_D", RED), ORM=orm)
+        mat.node_tree.links.new(texture(mat, "ORM").outputs["Alpha"], bsdf(mat).inputs["Alpha"])
+        plane("Leaf", mat)
+        self.plan()
+        self.assertTrue(any("comes out solid" in w for w in self.warnings()), self.warnings())
+
+    def test_the_names_in_step_3_come_from_the_table(self):
+        self.leaf()
+        packer.map_types(None)[0].key = "Col"
+        shown_text = Layout()
+        step = SimpleNamespace(gate=lambda context: (shown_text, self.state, True))
+        om3d_atlas.OM3D_PT_atlas_3_name.draw(step, bpy.context)
+        self.assertIn("T_Knight_Masked_Col.tga", shown_text.text)
 
 
 class HairNextToACape(TransparencyCase):
