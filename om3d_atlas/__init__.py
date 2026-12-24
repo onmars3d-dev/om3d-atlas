@@ -232,7 +232,15 @@ class OM3D_OT_atlas_map_type_defaults(bpy.types.Operator):
 # --------------------------------------------------------------------------
 
 class OM3D_AT_Item(bpy.types.PropertyGroup):
-    material: bpy.props.PointerProperty(type=bpy.types.Material)
+    """A row of the scan list. Its name is that of the material."""
+    library: bpy.props.StringProperty()     # path of the .blend the material is linked from, if any
+
+    @property
+    def material(self):
+        """The material, or None when it was renamed or deleted since the scan. Not stored as a
+        pointer: that counts as a user, so the material could never be purged."""
+        return bpy.data.materials.get((self.name, self.library or None))
+
     set_name: bpy.props.StringProperty(name="Set", update=_relayout,
                                        description="Atlas set this material goes into")
     exclude: bpy.props.BoolProperty(name="Exclude", update=_exclude_changed,

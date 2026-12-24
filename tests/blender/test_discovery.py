@@ -2,7 +2,7 @@
 """Which image plays which role in a material, and what Scan notices about it."""
 import bpy
 
-from om3d_atlas import maps, record
+from om3d_atlas import maps, packer, record
 from scenes import SceneCase, add_texture, bsdf, material, plane, texture
 
 GREY = (128, 128, 128)
@@ -109,6 +109,25 @@ class TexturesAddedAfterAScan(SceneCase):
         self.item("Belt").exclude = True
         self.plan()
         self.assertTrue(self.item("Belt").exclude)
+
+
+class DeletedAfterAScan(SceneCase):
+    def test_the_list_does_not_keep_the_material_in_the_file(self):
+        plane("Body", material("Body", D=self.image("Body_D", GREY), E=self.image("Body_E", GREY)))
+        belt = plane("Belt", material("Belt", D=self.image("Belt_D", GREY)), x=2)
+        self.plan()
+        bpy.data.meshes.remove(belt.data)       # takes the object with it
+        bpy.data.orphans_purge(do_recursive=True)
+        bpy.context.view_layer.update()
+        self.assertEqual([m.name for m in bpy.data.materials], ["Body"])
+        self.assertEqual([i.name for i in bpy.data.images], ["Body_D.png", "Body_E.png"])
+        # the panel shows the old list until the next scan
+        self.assertEqual([it.name for it in self.state.items], ["Belt", "Body"])
+        self.warnings()
+        self.problems()
+        packer.refresh_density(bpy.context, {"Belt", "Body"})
+        self.pack()
+        self.assertEqual([it.name for it in self.state.items], ["Body"])
 
 
 class SeparateRoughness(SceneCase):

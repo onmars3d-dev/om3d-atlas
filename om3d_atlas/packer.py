@@ -189,7 +189,7 @@ def _scan(context):
         res = maps.source_resolution(found)
         it = state.items.add()
         it.name = m.name
-        it.material = m
+        it.library = m.library.filepath if m.library else ""
         if m.name in keep:
             it.set_name, it.exclude, it.override, it.op_mode, it.plan_tile, it.plan_kind = keep[m.name]
         it.roles_raw = ",".join(t.key for t in types if t.key in found)
