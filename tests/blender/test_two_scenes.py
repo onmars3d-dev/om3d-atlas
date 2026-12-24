@@ -8,7 +8,7 @@ import bpy
 
 import om3d_atlas
 from om3d_atlas import record
-from scenes import RED, Context, Layout, SceneCase, material, plane
+from scenes import RED, Context, Layout, SceneCase, draw_step, material, plane
 
 
 class RevertFromAnotherScene(SceneCase):
@@ -28,10 +28,7 @@ class RevertFromAnotherScene(SceneCase):
 
     def step_5(self):
         """The buttons of step 5 in the current scene."""
-        step = SimpleNamespace(layout=Layout())
-        step.gate = lambda *args, **kw: om3d_atlas._AtlasStep.gate(step, *args, **kw)
-        om3d_atlas.OM3D_PT_atlas_5_pack.draw(step, bpy.context)
-        return step.layout.buttons
+        return draw_step(om3d_atlas.OM3D_PT_atlas_5_pack).buttons
 
     def test_step_5_has_a_revert_button_before_a_scan(self):
         self.assertEqual(self.step_5(), ["om3d.atlas_revert"])      # nothing is planned here, so no preview

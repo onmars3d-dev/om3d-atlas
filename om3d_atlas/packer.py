@@ -123,6 +123,11 @@ def _names(objs, n=3):
     return ", ".join(objs[:n]) + ("..." if len(objs) > n else "")
 
 
+def _ignored(stats):
+    """The objects left out of the density check, one name on a line: a name can have a comma."""
+    return "\n".join(sorted(s.obj.name for s in stats if density.is_ignored(s.obj)))
+
+
 def scan(context, reread=True):
     """Refresh the material list. Keeps set names, exclude, overrides and opacity mode.
     reread: look at the opacity maps again, one may have been edited since the last scan."""
@@ -253,7 +258,7 @@ def _scan(context):
         td, obj = density.worst(st, res, state.include_hidden) if res else (None, "")
         it.td_src = td if td is not None else -1.0
         it.worst_obj = obj
-        it.ignored = ",".join(sorted(s.obj.name for s in st if density.is_ignored(s.obj)))
+        it.ignored = _ignored(st)
         it.object_count = len(st)
         out = [s.obj.name for s in st if s.uv_out]
         tiles = sorted({s.tile for s in st if not s.uv_out and s.tile != (0, 0)})
@@ -320,7 +325,7 @@ def refresh_density(context, names):
         td, obj = density.worst(st, it.src_res, state.include_hidden) if it.src_res else (None, "")
         it.td_src = td if td is not None else -1.0
         it.worst_obj = obj
-        it.ignored = ",".join(sorted(x.obj.name for x in st if density.is_ignored(x.obj)))
+        it.ignored = _ignored(st)
     relayout(context)
 
 

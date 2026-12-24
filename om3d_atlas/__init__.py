@@ -267,7 +267,7 @@ class OM3D_AT_Item(bpy.types.PropertyGroup):
     src_res: bpy.props.IntProperty()
     td_src: bpy.props.FloatProperty(default=-1)
     worst_obj: bpy.props.StringProperty()
-    ignored: bpy.props.StringProperty()
+    ignored: bpy.props.StringProperty()     # objects left out of the density check, one on a line
     object_count: bpy.props.IntProperty()
     note: bpy.props.StringProperty()
     uv_tile: bpy.props.StringProperty()   # UDIM-style tiles the UVs are shifted back from
@@ -820,7 +820,7 @@ class OM3D_PT_atlas_2_choose(_AtlasStep, bpy.types.Panel):
             op.name = it.worst_obj
             op = r.operator("om3d.atlas_td_ignore", text="", icon="X")
             op.name, op.material, op.ignore = it.worst_obj, it.name, True
-        for n in [n for n in it.ignored.split(",") if n]:
+        for n in [n for n in it.ignored.split("\n") if n]:
             r = col.row(align=True)
             r.label(text=f"Ignored in density: {n}", icon="GHOST_DISABLED")
             op = r.operator("om3d.atlas_td_ignore", text="", icon="LOOP_BACK")

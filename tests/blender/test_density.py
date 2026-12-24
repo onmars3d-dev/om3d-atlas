@@ -10,7 +10,7 @@ import bpy
 
 import om3d_atlas
 from om3d_atlas import density
-from scenes import GREEN, RED, Layout, SceneCase, material, plane, shown, texture
+from scenes import GREEN, RED, Layout, SceneCase, draw_step, material, plane, shown, texture
 
 
 class FacesPastTheLastSlot(SceneCase):
@@ -45,6 +45,28 @@ class FacesPastTheLastSlot(SceneCase):
         self.assertColour(shown(self.obj, node, slot=7), GREEN)
         self.assertColour(shown(self.obj, node, slot=1), GREEN)
         self.assertColour(shown(self.obj, node, slot=0), RED)
+
+
+class IgnoredInDensity(SceneCase):
+    def buttons_to_bring_back(self):
+        """The settings of each such button in step 2."""
+        step = draw_step(om3d_atlas.OM3D_PT_atlas_2_choose)
+        return [vars(s) for name, s in zip(step.buttons, step.settings)
+                if name == "om3d.atlas_td_ignore" and not s.ignore]
+
+    def test_every_object_can_be_brought_back(self):
+        names = ["Arm", "Arm, left", "Arm, right"]
+        mat = material("Body", D=self.image("Body_D", RED))
+        objs = [plane(n, mat, x=i * 2) for i, n in enumerate(names)]
+        self.plan()
+        for name in names:
+            bpy.ops.om3d.atlas_td_ignore(name=name, material="Body", ignore=True)
+        self.assertEqual([b["name"] for b in self.buttons_to_bring_back()], names)
+        bpy.ops.om3d.atlas_scan()
+        for button in self.buttons_to_bring_back():
+            self.assertEqual(bpy.ops.om3d.atlas_td_ignore(**button), {"FINISHED"})
+        self.assertEqual([density.is_ignored(o) for o in objs], [False] * 3)
+        self.assertEqual(self.buttons_to_bring_back(), [])
 
 
 class BelowTheTarget(SceneCase):

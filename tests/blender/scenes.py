@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import bpy
 import numpy as np
 
+import om3d_atlas
 from om3d_atlas import packer
 
 RED, GREEN, BLUE = (200, 30, 30), (30, 200, 30), (30, 30, 200)
@@ -142,18 +143,28 @@ class Layout:
     def __init__(self):
         self.text = []
         self.buttons = []           # names of the operators
+        self.settings = []          # and what each is set to
 
     def label(self, text="", **kw):
         self.text.append(text)
 
     def operator(self, name, text="", **kw):
         self.buttons.append(name)
+        self.settings.append(SimpleNamespace())
         if text:
             self.text.append(text)
-        return SimpleNamespace()
+        return self.settings[-1]
 
     def __getattr__(self, name):        # box, column, row, prop... : all the same layout
         return lambda *args, **kw: self
+
+
+def draw_step(panel):
+    """What the panel of a step shows now, as a Layout."""
+    step = SimpleNamespace(layout=Layout())
+    step.gate = lambda *args, **kw: om3d_atlas._AtlasStep.gate(step, *args, **kw)
+    panel.draw(step, bpy.context)
+    return step.layout
 
 
 class SceneCase(unittest.TestCase):
