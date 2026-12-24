@@ -7,8 +7,8 @@ import bpy
 
 import om3d_atlas
 from om3d_atlas import packer, record
-from scenes import (BLUE, GREEN, RED, Context, SceneCase, flat, material, plane, shown, texture,
-                    write_png)
+from scenes import (BLUE, GREEN, RED, Context, SceneCase, add_texture, bsdf, flat, material, plane, shown,
+                    texture, write_png)
 
 
 class ImageWithTheAtlasName(SceneCase):
@@ -160,3 +160,36 @@ class SourceTextureInTheOutputFolder(SceneCase):
         self.pack()
         self.revert("KEEP")
         self.pack()
+
+
+class PackQuestion(SceneCase):
+    """What the Pack button asks before anything is written."""
+
+    def press_pack(self):
+        context, said = Context(), []
+        button = SimpleNamespace(report=lambda kind, text: said.append((kind, text)))
+        result = om3d_atlas.OM3D_OT_atlas_pack.invoke(button, context, None)
+        return result, context.asked, said
+
+    def test_a_map_added_after_the_scan_is_counted(self):
+        mat = material("Body", D=self.image("Body_D", RED))
+        plane("Body", mat)
+        self.plan()
+        self.state.file_format = "PNG"
+        write_png(os.path.join(self.out, "T_Knight_Main_N.png"), flat(GREEN))
+        nt = mat.node_tree
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(add_texture(mat, self.image("Body_N", (128, 128, 255), "Non-Color")).outputs[0],
+                     nm.inputs["Color"])
+        nt.links.new(nm.outputs[0], bsdf(mat).inputs["Normal"])
+        _result, asked, _said = self.press_pack()
+        self.assertEqual(len(asked), 1)
+        self.assertIn("1 of 2 files already exist", asked[0]["message"])
+
+    def test_a_problem_found_by_the_new_scan_is_reported_instead(self):
+        body = plane("Body", material("Body", D=self.image("Body_D", RED)))
+        self.plan()
+        body.data.uv_layers.remove(body.data.uv_layers[0])
+        result, asked, said = self.press_pack()
+        self.assertEqual((result, asked), ({"CANCELLED"}, []))
+        self.assertIn("No UV map", said[0][1])

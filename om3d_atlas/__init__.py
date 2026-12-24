@@ -378,6 +378,11 @@ class OM3D_OT_atlas_pack(bpy.types.Operator):
         return True
 
     def invoke(self, context, event):
+        packer.scan(context)       # Pack scans again too: ask about the files it will really write
+        bad = packer.problems(context)
+        if bad:
+            self.report({"ERROR"}, "; ".join(bad[:5]))
+            return {"CANCELLED"}
         files = packer.planned_files(context)
         existing = [f for f in files if os.path.exists(f)]
         wm = context.window_manager
