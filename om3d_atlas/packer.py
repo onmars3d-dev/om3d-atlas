@@ -32,6 +32,11 @@ def map_types(context):
     return maps.from_prefs(prefs(context))
 
 
+def _states():
+    """The Atlas settings of every scene in this file."""
+    return [s.om3d_atlas for s in record.own_scenes()]
+
+
 def settings(state):
     return planner.Settings(int(state.max_size), state.target_td, state.inset, state.max_sets)
 
@@ -833,12 +838,13 @@ def pack(context, progress=None):
 
 def revert(context, files="MOVE"):
     """Put the scene back. files: "MOVE", "DELETE" or "KEEP" (see record.restore)."""
-    r = record.restore(context.scene, files)
-    state = context.scene.om3d_atlas
-    if files != "KEEP" and not (state.layout_path and os.path.isfile(state.layout_path)):
-        state.layout_path = ""
+    r = record.restore(files)
     preview_restore(context, shading=False)
-    state.results.clear()
+    for state in _states():         # Pack may have run in another scene of this file
+        if files != "KEEP" and not (state.layout_path and os.path.isfile(state.layout_path)):
+            state.layout_path = ""
+        state.results.clear()
+        state.last_report = ""
     scan(context)
     return r
 
@@ -925,7 +931,6 @@ def preview_colors(context):
 
 def preview_restore(context, shading=True):
     """Put object colours back; optionally switch viewports to Material Preview."""
-    state = context.scene.om3d_atlas
     for obj in bpy.data.objects:
         if P_COLOR in obj:
             obj.color = tuple(obj[P_COLOR])
@@ -933,4 +938,5 @@ def preview_restore(context, shading=True):
     if shading:
         for space in _all_view3d():
             space.shading.type = "MATERIAL"
-    state.preview_on = False
+    for state in _states():
+        state.preview_on = False

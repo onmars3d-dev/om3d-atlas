@@ -6,6 +6,7 @@ import struct
 import tempfile
 import unittest
 import zlib
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -131,6 +132,22 @@ class Context:
     def invoke_props_dialog(self, op, **kw):
         self.asked.append(kw)
         return {"RUNNING_MODAL"}
+
+
+class Layout:
+    """Stands in for the layout of a panel or dialog and notes the text it would show."""
+
+    def __init__(self):
+        self.text = []
+
+    def label(self, text="", **kw):
+        self.text.append(text)
+
+    def operator(self, *args, **kw):
+        return SimpleNamespace()
+
+    def __getattr__(self, name):        # box, column, row, prop... : all the same layout
+        return lambda *args, **kw: self
 
 
 class SceneCase(unittest.TestCase):

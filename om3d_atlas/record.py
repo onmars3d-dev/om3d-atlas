@@ -148,8 +148,17 @@ def _full_path(path):
     return os.path.normpath(bpy.path.abspath(path))
 
 
-def _ledger(scene):
-    return ledger.Ledger.from_text(scene.get(_FILES), _full_path)
+def own_scenes():
+    """Every scene of this file. A linked one belongs to its own .blend, files included."""
+    return [s for s in bpy.data.scenes if s.library is None]
+
+
+def _ledger(scene=None):
+    """The file list noted on one scene, or on all of them."""
+    led = ledger.Ledger()
+    for s in [scene] if scene else own_scenes():
+        led.add(ledger.Ledger.from_text(s.get(_FILES), _full_path))
+    return led
 
 
 def _store(scene, led, relative):
@@ -159,23 +168,32 @@ def _store(scene, led, relative):
         del scene[_FILES]
 
 
+def _forget_files():
+    for s in own_scenes():
+        for key in (_FILES, _BLEND):
+            if key in s:
+                del s[key]
+
+
 def start_files(scene):
     """A new Pack starts a new list: files an earlier Pack left behind are the user's now."""
-    if _FILES in scene:
-        del scene[_FILES]
+    _forget_files()
     scene[_BLEND] = bpy.data.filepath
 
 
-def other_blend(scene):
+def other_blend():
     """Name of the .blend the last Pack ran in when that is another file than this one, and
     may still use the packed textures. "" when they belong to this file."""
-    was, now = scene.get(_BLEND), bpy.data.filepath
-    if was is None or os.path.normcase(was) == os.path.normcase(now):
-        return ""
-    if ((not was or os.path.normcase(os.path.basename(was)) == os.path.normcase(os.path.basename(now)))
-            and all(_in_project(p) for p in files(scene))):
-        return ""                       # the project folder was copied or moved, textures included
-    return os.path.basename(was) or "a .blend that wasn't saved yet"
+    now = bpy.data.filepath
+    for s in own_scenes():             # a scene can be appended from another packed .blend
+        was = s.get(_BLEND)
+        if was is None or os.path.normcase(was) == os.path.normcase(now):
+            continue
+        if ((not was or os.path.normcase(os.path.basename(was)) == os.path.normcase(os.path.basename(now)))
+                and all(_in_project(p) for p in files(s))):
+            continue                    # the project folder was copied or moved, textures included
+        return os.path.basename(was) or "a .blend that wasn't saved yet"
+    return ""
 
 
 def file_written(scene, path, relative=False):
@@ -188,8 +206,9 @@ def file_written(scene, path, relative=False):
     _store(scene, led, relative)
 
 
-def files(scene):
-    """Files the last Pack wrote that are still on disk."""
+def files(scene=None):
+    """Files the last Pack wrote that are still on disk: those noted on *scene*, or on every
+    scene. Revert puts the whole file back, whichever scene is open, so it needs them all."""
     return _ledger(scene).files()
 
 
@@ -226,7 +245,7 @@ def _restore_uv(mesh):
     del mesh[_SRC_UV]
 
 
-def restore(scene, files="MOVE"):
+def restore(files="MOVE"):
     """Undo everything the record knows about, across the whole file.
 
     files: what happens to the files the last Pack wrote.
@@ -258,12 +277,9 @@ def restore(scene, files="MOVE"):
             del m[_FAKE]
     for img in [i for i in bpy.data.images if is_layout_image(i) and i.users == 0]:
         bpy.data.images.remove(img)
-    led = _ledger(scene)
     if files == "KEEP":
         result = ledger.Result()
     else:
-        result = led.take_away(in_use=_images_in_use(), permanent=files == "DELETE")
-    for key in (_FILES, _BLEND):
-        if key in scene:
-            del scene[key]
+        result = _ledger().take_away(in_use=_images_in_use(), permanent=files == "DELETE")
+    _forget_files()
     return {"objects": len(objs), "meshes": len(meshes), "materials": mats, "files": result}

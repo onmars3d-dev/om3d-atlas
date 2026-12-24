@@ -30,6 +30,7 @@
 - A very small texture, such as a 16 px colour swatch, no longer stops Pack with a numpy error. It gets a tile larger than itself, so the padding fits.
 - When a mesh's own AtlasUV map was the one switched on for render, Revert switches it on again. Before, another UV map could end up on and the textures looked shifted.
 - Move in the Revert dialog never replaces a file that is already in the `_reverted` folder. The textures of a later Revert get a number at the end, the same one for the whole set. Before, the second Revert wrote over the first one's files. The folder now grows until you empty it.
+- Revert works from any scene of the file. It already put back the objects of every scene; now the dialog also lists the packed textures of the scene that packed, moves or deletes them, and clears that scene's results. Before, those textures stayed on disk with no button left to remove them.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
 - Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).

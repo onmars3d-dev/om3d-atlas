@@ -68,6 +68,21 @@ class Recording(LedgerCase):
         self.assertEqual(result.taken, 1)
         self.assertTrue(os.path.isfile(self.reverted("T_Main_D.tga")))
 
+    def test_two_ledgers_together_keep_the_newest_record_of_a_file(self):
+        old, new = ledger.Ledger(), ledger.Ledger()
+        path = self.file("T_Main_D.tga")
+        old.record(path)
+        old.record(self.file("T_Main_N.tga"))
+        os.utime(path, (2e9, 2e9))
+        new.record(path)
+        for first, second in ((old, new), (new, old)):
+            both = ledger.Ledger()
+            both.add(first)
+            both.add(second)
+            self.assertEqual(sorted(os.path.basename(p) for p in both.files()), ["T_Main_D.tga", "T_Main_N.tga"])
+            self.assertIn(str(os.stat(path).st_mtime_ns), both.to_text())
+        self.assertEqual(both.take_away().taken, 2)
+
     def test_paths_can_be_stored_in_another_form(self):
         led = ledger.Ledger()
         path = self.file("T_Main_D.tga")

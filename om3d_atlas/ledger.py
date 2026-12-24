@@ -78,6 +78,11 @@ class Ledger:
         self._records = [r for r in self._records if _key(r["p"]) != _key(path)]
         self._records.append({"p": path, "size": st.st_size, "mtime": st.st_mtime_ns})
 
+    def add(self, other):
+        """Take over the records of another ledger. A file that is in both keeps its newest one."""
+        newest = {_key(r["p"]): r for r in sorted(self._records + other._records, key=lambda r: r["mtime"])}
+        self._records = list(newest.values())
+
     def files(self):
         """Recorded files that are still on disk."""
         return [r["p"] for r in self._records if os.path.isfile(r["p"])]

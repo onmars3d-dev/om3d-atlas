@@ -133,12 +133,12 @@ class SavedUnderAnotherName(ProjectCase):
     def test_the_same_file_moves(self):
         self.open(self.a, "knight.blend")
         self.assertEqual(self.dialog_starts_on(), "MOVE")
-        self.assertEqual(record.other_blend(bpy.context.scene), "")
+        self.assertEqual(record.other_blend(), "")
 
     def test_a_new_version_keeps_and_names_the_older_file(self):
         self.save(self.a, "knight_v2.blend")
         self.assertEqual(self.dialog_starts_on(), "KEEP")
-        self.assertEqual(record.other_blend(bpy.context.scene), "knight.blend")
+        self.assertEqual(record.other_blend(), "knight.blend")
 
     def test_a_choice_made_on_purpose_is_respected(self):
         self.save(self.a, "knight_v2.blend")

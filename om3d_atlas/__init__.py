@@ -438,7 +438,7 @@ class OM3D_OT_atlas_layout_image(bpy.types.Operator):
         state = context.scene.om3d_atlas
         path = atlas_layout.image_path(state)
         ours = {os.path.normcase(os.path.abspath(p))
-                for p in [state.layout_path, *record.files(context.scene)] if p}
+                for p in [state.layout_path, *record.files()] if p}
         if not os.path.exists(path) or os.path.normcase(os.path.abspath(path)) in ours:
             return self.execute(context)
         wm = context.window_manager
@@ -520,8 +520,7 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
     def invoke(self, context, event):
         if not self.properties.is_property_set("file_action"):
             # another .blend may still need the files: start on the safe choice
-            self.file_action = ("KEEP" if record.other_blend(context.scene)
-                                else OM3D_OT_atlas_revert.last_choice)
+            self.file_action = "KEEP" if record.other_blend() else OM3D_OT_atlas_revert.last_choice
         wm = context.window_manager
         try:
             return wm.invoke_props_dialog(self, width=420, title="Revert Atlas", confirm_text="Revert")
@@ -531,11 +530,11 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
     def draw(self, context):
         col = self.layout.column()
         col.label(text="Restore the original materials and remove AtlasUV")
-        files = record.files(context.scene)
+        files = record.files()
         if not files:
             return
         col.separator()
-        other = record.other_blend(context.scene)
+        other = record.other_blend()
         if other:
             col.label(text=f"Packed in {other}, which may still use these files", icon="ERROR")
         col.label(text="Packed textures:")
@@ -559,11 +558,10 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
 
     def execute(self, context):
         action = self.file_action
-        if not record.other_blend(context.scene):
+        if not record.other_blend():
             OM3D_OT_atlas_revert.last_choice = action
         r = packer.revert(context, files=action)
         f = r["files"]
-        context.scene.om3d_atlas.last_report = ""
         msg = f"Reverted {r['objects']} objects"
         if f.taken and action == "DELETE":
             msg += f", deleted {f.taken} files"
