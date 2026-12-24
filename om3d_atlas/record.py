@@ -290,7 +290,7 @@ def restore(files="MOVE"):
     if files == "KEEP":
         unused = [i for i in made if not i.users]
     else:                   # one that is only open in an editor goes too, or its file has to stay
-        used = used_by_data(made)
+        used = used_by_data(made) + [i for i in made if _ATLAS_IMAGE in i and i.is_dirty]   # painted, not saved
         unused = [i for i in made if i not in used and not i.use_fake_user]
     for img in unused:
         bpy.data.images.remove(img)

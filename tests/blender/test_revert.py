@@ -66,6 +66,15 @@ class OpenInAnImageEditor(SceneCase):
         self.assertEqual(os.listdir(self.out), ["_reverted"])
         self.assertIsNone(self.editor.image)
 
+    def test_one_with_painting_that_is_not_saved_stays(self):
+        self.show(self.atlas)
+        self.atlas.pixels[0] = 0.25
+        self.assertTrue(self.atlas.is_dirty)
+        self.revert("MOVE")
+        self.assertEqual(self.editor.image, self.atlas)
+        self.assertAlmostEqual(self.atlas.pixels[0], 0.25, places=2)
+        self.assertEqual(os.listdir(self.out), ["T_Knight_Main_D.tga"])
+
     def test_with_keep_it_stays_open(self):
         self.show(self.atlas)
         self.revert("KEEP")
