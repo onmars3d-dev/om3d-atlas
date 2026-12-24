@@ -1031,6 +1031,7 @@ def pack(context, progress=None):
         sets.setdefault(it.set_name.strip(), []).append(it)
     set_size = {r.name: r.size for r in state.sets}
 
+    numbers = record.number_materials()
     new_mat = {}       # source material name -> atlas material
     xform = {}         # source material name -> (scale, ou, ov)
     written = []
@@ -1073,7 +1074,7 @@ def pack(context, progress=None):
                              alone=len(members) == 1)
         if strength is not None:
             _set_emission_strength(mat, strength)
-        record.tag_atlas_material(mat, sname)
+        record.tag_atlas_material(mat, sname, {numbers[it.material]: it.material for it in members})
         for it in members:
             new_mat[it.name] = mat
             xform[it.name] = compose.uv_transform(it.tile, it.px, it.py, inset, size)
@@ -1103,8 +1104,7 @@ def pack(context, progress=None):
         if not slot_x:
             continue
         # record every user first: data-linked slots change for all users at once
-        for o in objs:
-            record.remember_slots(o)
+        record.remember_slots(objs, numbers)
         _write_atlas_uv(first.data, slot_x)
         meshes += 1
         for o in objs:

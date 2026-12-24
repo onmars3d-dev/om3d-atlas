@@ -8,17 +8,24 @@ properties, on which datablocks, in what format - is this module's business only
 
 Original materials are stored as pointers, not names, so renaming a material while the
 scene is packed doesn't break Revert, and a material with no other user survives a save.
+Every face is marked with the number of its material, because slots don't stay what they were:
+artists remove those that show the same atlas material twice, and Blender merges them in a join.
 """
 import json
 import os
 
 import bpy
+import numpy as np
 
-from . import ledger
+from . import density, ledger
 
 ATLAS_UV = "AtlasUV"
 
-_SLOTS = "om3d_atlas_orig"         # object: {"count": n, "<slot index>": material}
+_SLOTS = "om3d_atlas_orig"         # object: {"count": n, "links": "DOD", "<slot index>": material}
+_NUMBERS = "om3d_atlas_numbers"    # mesh: the number of the material in each slot (number_materials)
+_MARKS = ".om3d_atlas_material"    # face attribute: the number of its material, 0 for a face made since Pack
+_MEMBERS = "om3d_atlas_members"    # atlas material: {"<number>": original material}
+_EMPTY = 1                         # the number of an empty slot; those of materials come after it
 _SRC_UV = "om3d_atlas_src_uv"      # mesh: name of the UV layer that was on for render before Pack
 _RENAMED = "om3d_atlas_renamed"    # mesh: a layer already called AtlasUV was renamed to this
 _EDIT_UV = "om3d_atlas_edit_uv"    # mesh: name of the UV layer that was shown in the UV editor
@@ -64,13 +71,24 @@ def is_atlas_material(mat):
 # Pack: remember before changing
 # --------------------------------------------------------------------------
 
-def remember_slots(obj):
-    """Note the materials in an object's slots. Call before swapping any of them."""
-    slots = {"count": len(obj.material_slots)}
-    for i, s in enumerate(obj.material_slots):
-        if s.material is not None:
-            slots[str(i)] = s.material
-    obj[_SLOTS] = slots
+def number_materials():
+    """{material: number} for this Pack. None stands for an empty slot."""
+    return {m: n for n, m in enumerate([None, *bpy.data.materials], _EMPTY)}
+
+
+def remember_slots(objs, numbers):
+    """Note the materials in the slots of *objs*, which share a mesh, and mark its faces. Call
+    before swapping any of them. numbers: number_materials()."""
+    for obj in objs:
+        slots = {"count": len(obj.material_slots), "links": "".join(s.link[0] for s in obj.material_slots)}
+        for i, s in enumerate(obj.material_slots):
+            if s.material is not None:
+                slots[str(i)] = s.material
+        obj[_SLOTS] = slots
+    mesh = objs[0].data
+    mesh[_NUMBERS] = [numbers[s.material] for s in objs[0].material_slots]
+    marks = mesh.attributes.get(_MARKS) or mesh.attributes.new(_MARKS, "INT", "FACE")
+    marks.data.foreach_set("value", np.array(mesh[_NUMBERS], np.int32)[density.face_slots(mesh)])
 
 
 def has_uv_note(mesh):
@@ -90,9 +108,11 @@ def remember_uv(mesh, source_layer, renamed_layer=None):
             mesh[_CLONE_UV] = l.name
 
 
-def tag_atlas_material(mat, set_name):
-    """Mark a material Pack created, so Revert can remove it."""
+def tag_atlas_material(mat, set_name, members):
+    """Mark a material Pack created, so Revert can remove it.
+    members: {number: original material} of the materials it replaces."""
     mat[_SET] = set_name
+    mat[_MEMBERS] = {str(n): m for n, m in members.items()}
 
 
 def protect_original(mat):
@@ -233,11 +253,77 @@ def _images_in_use():
 # Revert
 # --------------------------------------------------------------------------
 
-def _restore_slots(obj):
-    for s, mat in zip(obj.material_slots, original_materials(obj)):
-        if mat is not None:
-            s.material = mat
-    del obj[_SLOTS]
+def _restore_slots(data, objs):
+    """Put the materials back on *objs*, which share *data*, and every face in the slot it had."""
+    # an older version didn't mark the faces, and an object can have another mesh now
+    marked = data.get(_NUMBERS) and _MARKS in data.attributes and not isinstance(objs[0][_SLOTS], str)
+    added = _restore_faces(data, objs[0]) if marked else []
+    for obj in objs:
+        mats = original_materials(obj) + added
+        if marked:
+            for s, link in zip(obj.material_slots, obj[_SLOTS]["links"]):
+                s.link = "OBJECT" if link == "O" else "DATA"
+        for s, mat in zip(obj.material_slots, mats):
+            if marked or mat is not None:
+                s.material = mat
+        del obj[_SLOTS]
+
+
+def _restore_faces(mesh, obj):
+    """Give *mesh* as many slots as it had, and put every face in the slot of its mark. What the
+    artist added since Pack stays, in slots after the others: a slot of their own, or an object
+    that was joined to this one. Returns the materials of those."""
+    was, now = original_materials(obj), [s.material for s in obj.material_slots]
+    numbers = list(mesh[_NUMBERS])
+    own = {i: m for i, m in enumerate(now) if not is_atlas_material(m)}
+    new = [i for i, m in own.items() if i >= len(was) or (was[i] is None and m not in was)]
+    slots = list(was)
+
+    def slot_of(mat, i):
+        """The slot for a material that is in slot *i* now."""
+        if slots[i:i + 1] == [mat]:
+            return i
+        if mat not in slots:
+            slots.append(mat)
+        return slots.index(mat)
+
+    for i in new:                   # also those without faces
+        slot_of(own[i], i)
+    slot = density.face_slots(mesh)
+    mark = np.empty(len(slot), np.int32)
+    mesh.attributes[_MARKS].data.foreach_get("value", mark)
+    to = slot.copy()
+    for both in np.unique((slot.astype(np.int64) << 32) + mark).tolist():
+        i, n = divmod(both, 1 << 32)
+        if i in new:
+            goes = slot_of(own[i], i)
+        elif n in numbers:
+            goes = i if numbers[i:i + 1] == [n] else numbers.index(n)
+        elif _member(n, now):       # it came from another packed object
+            goes = slot_of(_member(n, now), i)
+        elif i in own or n == _EMPTY:
+            goes = slot_of(own.get(i), i)
+        else:                       # made since Pack
+            goes = min(i, len(was) - 1)
+        to[(slot == i) & (mark == n)] = goes
+    index = np.empty(len(slot), np.int32)
+    mesh.polygons.foreach_get("material_index", index)
+    right = np.clip(index, 0, len(slots) - 1) == to         # an index can be past the last slot
+    if len(now) != len(slots) or not right.all():
+        while len(mesh.materials) < len(slots):
+            mesh.materials.append(None)
+        while len(mesh.materials) > len(slots):
+            mesh.materials.pop()
+        mesh.polygons.foreach_set("material_index", np.where(right, index, to))
+        mesh.update_tag()
+    return slots[len(was):]
+
+
+def _member(number, mats):
+    """The original material with this number, noted on one of the atlas materials *mats* or else
+    on any in the file."""
+    noted = (m[_MEMBERS].get(str(number)) for m in (*mats, *bpy.data.materials) if m is not None and _MEMBERS in m)
+    return next((m for m in noted if m is not None), None)
 
 
 def _restore_uv(mesh):
@@ -259,7 +345,9 @@ def _restore_uv(mesh):
         clone.active_clone = True
     if edit:
         mesh.uv_layers.active = edit
-    for key in (_SRC_UV, _RENAMED, _EDIT_UV, _CLONE_UV):
+    if _MARKS in mesh.attributes:
+        mesh.attributes.remove(mesh.attributes[_MARKS])
+    for key in (_SRC_UV, _RENAMED, _EDIT_UV, _CLONE_UV, _NUMBERS):
         if key in mesh:
             del mesh[key]
 
@@ -274,8 +362,11 @@ def restore(files="MOVE"):
     Returns a dict: objects, meshes, materials (counts), and files (a ledger.Result).
     """
     objs = packed_objects()
+    users = {}
     for o in objs:
-        _restore_slots(o)
+        users.setdefault(o.data, []).append(o)
+    for data, sharing in users.items():
+        _restore_slots(data, sharing)
     meshes = [me for me in bpy.data.meshes if _SRC_UV in me]
     for me in meshes:
         _restore_uv(me)
