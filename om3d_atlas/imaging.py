@@ -10,7 +10,7 @@ import os
 import bpy
 import numpy as np
 
-from . import compose
+from . import compose, record
 
 
 def load(image):
@@ -67,16 +67,19 @@ def save(name, arr, path, colorspace, file_format, alpha=False):
 
     alpha=False forces A to 1 and writes RGB. alpha=True keeps straight alpha
     (some diffuse maps carry opacity in A).
+    Only an image an earlier Pack made is used again. When the artist has one with this
+    name, Blender numbers the new one (.001); the file on disk is still called *name*.
     """
     size = arr.shape[0]
     if not alpha:
         arr[..., 3] = 1.0
-    img = bpy.data.images.get(name)
+    img = record.atlas_image(name)
     if img is not None and img.users == 0:
         bpy.data.images.remove(img)
         img = None
     if img is None:
         img = bpy.data.images.new(name, size, size, alpha=alpha)
+        record.tag_atlas_image(img, name)
     else:
         img.source = "GENERATED"
         img.generated_width = size

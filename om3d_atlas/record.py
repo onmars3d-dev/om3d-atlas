@@ -26,6 +26,7 @@ _SOURCES = "om3d_atlas_sources"    # atlas material: comma list of the materials
 _IMAGES = "om3d_atlas_images"      # atlas material: comma list of its atlas images
 _FAKE = "om3d_atlas_fake"          # original material: Pack switched its fake user on
 _LAYOUT = "om3d_atlas_layout"      # image: the layout preview Pack rendered
+_ATLAS_IMAGE = "om3d_atlas_image"  # image: Pack made it; the texture name it was made for
 _FILES = "om3d_atlas_written"      # scene: ledger text (files the last Pack wrote)
 
 
@@ -95,6 +96,17 @@ def protect_original(mat):
     if mat is not None and not mat.use_fake_user:
         mat.use_fake_user = True
         mat[_FAKE] = True
+
+
+def tag_atlas_image(image, name):
+    image[_ATLAS_IMAGE] = name
+
+
+def atlas_image(name):
+    """The image an earlier Pack made for the texture *name*, or None. An image of the
+    artist's own that happens to have that name is never returned."""
+    return next((i for i in bpy.data.images if i.get(_ATLAS_IMAGE) == name
+                 and i.library is None and i.packed_file is None), None)
 
 
 def tag_layout_image(image):

@@ -10,7 +10,9 @@
 - The panel now counts every packed object in the file, including ones in an excluded collection or another scene. Before, hiding a packed object that way made the panel offer Pack again.
 - Revert's message says why a file was left in place: still used in this file, changed since Pack, or not a texture.
 - Removed the hidden `delete_files` option on the Revert operator (use `file_action='KEEP'`). `packer.revert` now takes `files='MOVE' | 'DELETE' | 'KEEP'`.
+- An image of your own that has the same name as an atlas texture is left alone. Before, Pack took it over: another object could switch to the atlas, or the packed object showed your image. Images made by an older build are not recognised, so a leftover one gets a numbered neighbour.
 - Internal: pasting tiles into a sheet and moving the UVs to match now live in `compose.py` (numpy only). Tests check that every source pixel is found at its moved UV, that padding repeats the edge pixels and that tiles don't bleed into each other. No change to the textures Pack writes.
+- Internal: tests that need Blender are in `tests/blender` (`blender -b --factory-startup --python tests/blender/run_blender_tests.py`).
 - Internal: everything Pack remembers for Revert now lives in `record.py`, and the rules for which files Revert may remove live in `ledger.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`).
 
 ## v0.4.5 (2026-11-13)
