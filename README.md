@@ -8,7 +8,7 @@ Blender 4.2 or newer (developed on 5.2).
 
 ## Install
 
-1. Download `om3d_atlas_v0.4.3.zip` from the Releases page.
+1. Download the latest `om3d_atlas` zip from the Releases page.
 2. In Blender: Edit > Preferences > Get Extensions > Install from Disk (or drag the zip into Blender).
 3. Open the sidebar (N) in the 3D Viewport and go to **OM3D > Atlas**.
 
