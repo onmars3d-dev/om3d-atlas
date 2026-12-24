@@ -429,6 +429,44 @@ class EditedOpacityMap(TransparencyCase):
         self.assertTransparent(leaf)
 
 
+class PackedAgainWhileItIsOpen(TransparencyCase):
+    """The atlas texture of the first Pack is still open in an Image Editor, so the next Pack uses
+    that image again. Whether the first one had an alpha must not matter."""
+
+    def pack_twice(self, first, then):
+        """first, then: whether the hair's Alpha is plugged in."""
+        mat = material("Hair", D=self.image("Hair_D", half_clear((200, 180, 60))))
+        nt, sock = mat.node_tree, bsdf(mat).inputs["Alpha"]
+        self.hair = plane("Hair", mat)
+        for wired in (first, then):
+            if wired:
+                nt.links.new(texture(mat, "D").outputs["Alpha"], sock)
+            elif sock.is_linked:
+                nt.links.remove(sock.links[0])
+            bpy.ops.om3d.atlas_scan()
+            self.item("Hair").set_name = "Main"         # Scan keeps it, so both write the same file
+            self.assertEqual(self.item("Hair").masked, wired)
+            self.assertEqual(bpy.ops.om3d.atlas_pack(), {"FINISHED"})
+            atlas = texture(self.hair.material_slots[0].material, "D").image
+            if wired is first:
+                editor = next(a.spaces.active for s in bpy.data.screens for a in s.areas
+                              if a.type == "IMAGE_EDITOR")
+                editor.image = atlas
+                atlas.use_extra_user = True             # done by the editor itself when there is a window
+                self.revert("KEEP")
+        self.assertEqual(editor.image, atlas)           # still the one that is open
+        self.assertEqual([i.name for i in bpy.data.images if i.name.startswith("T_")], ["T_Knight_Main_D"])
+        return bpy.data.images.load(os.path.join(self.out, "T_Knight_Main_D.tga"), check_existing=False)
+
+    def test_hair_that_is_transparent_now(self):
+        on_disk = self.pack_twice(False, True)
+        self.assertEqual(on_disk.depth, 32)
+        self.assertTransparent(self.hair)
+
+    def test_hair_that_is_solid_now(self):
+        self.assertEqual(self.pack_twice(True, False).depth, 24)
+
+
 class ChangedSetting(TransparencyCase):
     """Large opacity maps take a while to read, so only Scan, Pack and Revert do it."""
 

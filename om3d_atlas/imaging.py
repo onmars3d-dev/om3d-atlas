@@ -142,17 +142,13 @@ def save(name, arr, path, colorspace, file_format, alpha=False, relative=False):
     size = arr.shape[0]
     if not alpha:
         arr[..., 3] = 1.0
-    img = record.atlas_image(name, path)
-    if img is not None and img.users == 0:
-        bpy.data.images.remove(img)
-        img = None
-    if img is None:
-        img = bpy.data.images.new(name, size, size, alpha=alpha)
-        record.tag_atlas_image(img, name)
-    else:
-        img.source = "GENERATED"
-        img.generated_width = size
-        img.generated_height = size
+    old = record.atlas_image(name, path)
+    if old is not None and old.users == 0:
+        bpy.data.images.remove(old)
+        old = None
+    # Always written from a new image: an image keeps the alpha, or the lack of one, that it was made with
+    img = bpy.data.images.new(name, size, size, alpha=alpha)
+    record.tag_atlas_image(img, name)
     img.alpha_mode = "STRAIGHT"
     img.colorspace_settings.name = colorspace
     img.pixels.foreach_set(arr.ravel())
@@ -160,6 +156,11 @@ def save(name, arr, path, colorspace, file_format, alpha=False, relative=False):
     img.filepath_raw = path
     img.file_format = file_format
     img.save()
+    if old is not None:         # still open in an editor, for example: that one shows the new file
+        bpy.data.images.remove(img)
+        img = old
+        img.alpha_mode = "STRAIGHT"
+        img.colorspace_settings.name = colorspace
     img.source = "FILE"
     img.filepath = bpy.path.relpath(path) if relative else path
     img.reload()
