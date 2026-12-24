@@ -386,7 +386,7 @@ def problems(context):
     names = {it.name for it in active}
     out += _shared_mesh_conflicts(context, names)
     # a change to linked data lasts until the file is closed, then it is gone
-    linked = sorted(o.name for o in density.mesh_objects(context)
+    linked = sorted(o.name for objs in _mesh_users(context).values() for o in objs
                     if will_pack(o, names) and (o.library or o.data.library or o.override_library))
     if linked:
         out.append("Linked from another file (make it local, or leave its materials out): " + _names(linked))
@@ -466,15 +466,18 @@ def _value_warnings(set_name, members, types):
 
 
 def _mesh_users(context):
-    users = {}
-    for obj in density.mesh_objects(context):
-        users.setdefault(obj.data.name, []).append(obj)
+    """{mesh: [objects]} for the meshes of this view layer. The objects can be anywhere in
+    the file: Pack moves the UVs of the mesh, so it changes all of them."""
+    users = {obj.data: [] for obj in density.mesh_objects(context)}
+    for obj in bpy.data.objects:
+        if obj.users and obj.type == "MESH" and obj.data in users:
+            users[obj.data].append(obj)
     return users
 
 
 def _shared_mesh_conflicts(context, packed_names):
     out = []
-    for mesh_name, objs in _mesh_users(context).items():
+    for mesh, objs in _mesh_users(context).items():
         sig = None
         for o in objs:
             s = tuple((sl.material.name if sl.material and sl.material.name in packed_names else None)
@@ -482,7 +485,8 @@ def _shared_mesh_conflicts(context, packed_names):
             if sig is None:
                 sig = s
             elif s != sig:
-                out.append(f"Mesh {mesh_name} is shared by objects with different materials")
+                out.append(f"Mesh {mesh.name} is shared by objects with different materials: "
+                           f"{objs[0].name}, {o.name}")
                 break
     return out
 
@@ -786,7 +790,7 @@ def pack(context, progress=None):
 
     users = _mesh_users(context)
     meshes = 0
-    for mesh_name, objs in users.items():
+    for objs in users.values():
         first = objs[0]
         slot_x = {i: xform[s.material.name] for i, s in enumerate(first.material_slots)
                   if s.material and s.material.name in xform}
