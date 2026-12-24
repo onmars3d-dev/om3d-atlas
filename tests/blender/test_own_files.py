@@ -137,6 +137,44 @@ class SourceTextureInTheOutputFolder(SceneCase):
         self.revert("KEEP")
         self.check_blocked()
 
+    def kept_atlas(self, use):
+        """Pack, let use(atlas material, atlas image) put the texture to work elsewhere, Revert with
+        Keep, and give Body a new colour texture."""
+        os.remove(self.path)
+        body = plane("Body", material("Body", D=self.image("Body_D", BLUE)))
+        self.pack()
+        self.bytes = self.read()
+        atlas = body.material_slots[0].material
+        use(atlas, texture(atlas, "D").image)
+        self.revert("KEEP")
+        texture(body.material_slots[0].material, "D").image = self.image("New_D", RED)
+
+    def test_a_kept_atlas_texture_on_an_excluded_material_blocks_pack(self):
+        self.kept_atlas(lambda mat, image: plane("Wall", material("Wall", D=image), x=2))
+        bpy.ops.om3d.atlas_scan()
+        self.item("Wall").exclude = True
+        self.check_blocked()
+
+    def test_a_kept_atlas_material_on_another_object_blocks_pack(self):
+        self.kept_atlas(lambda mat, image: plane("Wall", mat.copy(), x=2))
+        self.check_blocked()
+
+    def test_a_kept_atlas_texture_in_an_image_editor_does_not_block(self):
+        def show(mat, image):
+            editor = next(a.spaces.active for s in bpy.data.screens for a in s.areas
+                          if a.type == "IMAGE_EDITOR")
+            editor.image = image
+            image.use_fake_user = True      # in a window the editor itself counts as a user
+        self.kept_atlas(show)
+        self.pack()
+
+    def test_an_atlas_material_a_failed_pack_left_behind_does_not_block(self):
+        def leave(mat, image):
+            left = mat.copy()       # nothing uses it
+            self.assertEqual(left.users, 0)
+        self.kept_atlas(leave)
+        self.pack()
+
     def test_a_tile_of_a_udim_texture_blocks_pack(self):
         self.state.suffix = "_1001"
         self.path = write_png(os.path.join(self.out, "T_Knight_Main_1001_D.png"), flat(RED))

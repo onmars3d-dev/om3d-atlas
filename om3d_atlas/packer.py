@@ -344,13 +344,16 @@ def auto_plan(context):
     relayout(context)
 
 
-def _own_textures(active):
-    """Files Pack must not write over: every texture the scene uses, except what an earlier
-    Pack made, unless a material that is about to be packed reads it."""
-    images = {i for i in bpy.data.images if i.users and not record.made_by_pack(i)}
-    for it in active:
-        if it.material and it.material.node_tree:
-            images.update(n.image for n in it.material.node_tree.nodes if n.type == "TEX_IMAGE" and n.image)
+def _own_textures():
+    """Files Pack must not write over: every texture the scene uses. One that an earlier Pack
+    made in this file only counts when something uses it, not when an editor just shows it."""
+    images, made = [], []
+    for i in bpy.data.images:
+        if i.users:
+            (made if record.made_by_pack(i) and not i.library else images).append(i)
+    if made:
+        # user_map leaves the editors out
+        images += [i for i, by in bpy.data.user_map(subset=made).items() if any(u.users for u in by)]
     return {os.path.normcase(os.path.abspath(p)) for i in images for p in imaging.file_paths(i)}
 
 
@@ -365,7 +368,8 @@ def problems(context):
     for label, text in (("Prefix", state.prefix), ("Suffix", state.suffix)):
         if BAD_NAME.search(text):
             out.append(f"{label} has a character a file name can't use")
-    if record.packed_objects():
+    packed = record.packed_objects()
+    if packed:
         out.append("Scene is already packed: Revert first")
     active = [it for it in state.items if not it.exclude]
     if not active:
@@ -379,7 +383,7 @@ def problems(context):
             out.append(f"{it.name}: set {it.set_name} does not fit {state.max_size}")
         if it.uv_error:
             out.append(f"{it.name}: {it.note}")
-    own = _own_textures(active)
+    own = set() if packed else _own_textures()
     for path in planned_files(context):
         if os.path.normcase(os.path.abspath(path)) in own:
             out.append(f"{os.path.basename(path)} is a texture this scene uses: "
