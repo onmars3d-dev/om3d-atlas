@@ -1077,6 +1077,7 @@ def pack(context, progress=None):
         roles = [k for k in order if any(k in f for f in found.values())]
         plugged = _plugged_in(members)
         images = {}
+        template = _template(members)
         opacity_sheet = any(types_by_key[k].socket == "ALPHA" for k in roles)
         strength = None         # of the atlas material, when its materials have to agree on one
         for key in roles:
@@ -1087,18 +1088,21 @@ def pack(context, progress=None):
             nodes = [(it, *_source_node(it, found[it.name], mt, types)) for it in members]
             sources = (_placement(it, node, mt, from_alpha, light.get(it.name, 1.0), opacity_sheet)
                        for it, node, from_alpha in nodes if node is not None or key in json.loads(it.flat))
+            shows = found[template.name].get(key)
+            data = shows is not None and maps.reads_alpha(template.material, shows)
             atlas, has_alpha = compose.sheet(size, mt.fill, sources, inset, mt.is_normal,
-                                             keep_alpha=any(it.masked for it in members))
+                                             keep_alpha=data or any(it.masked for it in members))
             name = texture_name(context, state, sname, key)
             path = os.path.join(out_dir, name + ext)
             images[key] = imaging.save(name, atlas, path, mt.colorspace, state.file_format, has_alpha,
                                        relative=relative)
+            if data:                # the alpha isn't transparency, so it must not darken the colour
+                images[key].alpha_mode = "CHANNEL_PACKED"
             written.append(path)
             record.file_written(context.scene, path, relative)
             del atlas
             if progress:
                 progress(name)
-        template = _template(members)
         mname = material_name(context, state, sname)
         alpha_key = None
         if any(it.masked and it.op_in_base for it in members):

@@ -7,7 +7,7 @@ import bpy
 import mathutils
 import numpy as np
 
-from scenes import BLUE, GREEN, RED, SceneCase, bsdf, flat, material, plane, shown, texture, write_png
+from scenes import BLUE, GREEN, RED, SceneCase, add_texture, bsdf, flat, material, plane, shown, texture, write_png
 
 
 class UdimInTheBlend(SceneCase):
@@ -113,3 +113,66 @@ class ColourSpaceOfTheSource(SceneCase):
         mat.node_tree.links.new(texture(mat, "OP").outputs["Alpha"], bsdf(mat).inputs["Alpha"])
         plane("Leaf", mat)
         self.assertEqual(self.said(), [])
+
+
+class SmoothnessInTheAlpha(SceneCase):
+    """Textures made for Unity keep the smoothness in the alpha of the metallic or the colour map.
+    A set without transparency has to keep that alpha, or everything in it turns into a mirror."""
+
+    def crate(self, name, colour, smooth, x=0, metallic=False, into="Roughness"):
+        """metallic: the smoothness is in the metallic map, not in the colour map."""
+        mat = material(name, D=self.image(name + "_D", (*colour, 255 if metallic else smooth)))
+        nt, node = mat.node_tree, texture(mat, "D")
+        if metallic:
+            node = add_texture(mat, self.image(name + "_MS", (255, 0, 0, smooth), "Non-Color"), "MS")
+            split = nt.nodes.new("ShaderNodeSeparateColor")
+            nt.links.new(node.outputs["Color"], split.inputs[0])
+            nt.links.new(split.outputs[0], bsdf(mat).inputs["Metallic"])
+        invert = nt.nodes.new("ShaderNodeInvert")
+        nt.links.new(node.outputs["Alpha"], invert.inputs["Color"])
+        nt.links.new(invert.outputs[0], bsdf(mat).inputs[into])
+        return plane(name, mat, x=x)
+
+    def packed_node(self, obj, label):
+        return texture(obj.material_slots[0].material, label)
+
+    def test_every_material_keeps_its_own(self):
+        for metallic, label, colours in ((False, "D", (RED, GREEN)), (True, "MS", ((255, 0, 0), (255, 0, 0)))):
+            with self.subTest(label=label):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                self.use_scene()
+                crates = [self.crate("A", RED, 64, 0, metallic), self.crate("B", GREEN, 192, 2, metallic)]
+                self.pack()
+                for obj, colour, smooth in zip(crates, colours, (64, 192)):
+                    self.assertColour(shown(obj, self.packed_node(obj, label)), (*colour, smooth))
+                if metallic:        # the alpha of the colour map does nothing
+                    self.assertEqual(self.packed_node(crates[0], "D").image.depth, 24)
+
+    def test_the_alpha_does_not_darken_the_colour(self):
+        """Blender multiplies the colour by the alpha in a node that doesn't use the Alpha output."""
+        a = self.crate("A", RED, 64)
+        nt = a.material_slots[0].material.node_tree
+        spare = add_texture(a.material_slots[0].material, texture(a.material_slots[0].material, "D").image, "alpha")
+        nt.links.new(spare.outputs["Alpha"], next(n for n in nt.nodes if n.type == "INVERT").inputs["Color"])
+        self.pack()
+        self.assertEqual(self.packed_node(a, "D").image.alpha_mode, "CHANNEL_PACKED")
+        self.assertColour(shown(a, self.packed_node(a, "alpha")), (*RED, 64))
+
+    def test_a_mask_for_the_base_colour_itself(self):
+        a = self.crate("A", RED, 64)
+        mat = a.material_slots[0].material
+        nt = mat.node_tree
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        node = texture(mat, "D")
+        nt.links.new(node.outputs["Color"], next(s for s in mix.inputs if s.type == "RGBA"))
+        nt.links.new(node.outputs["Alpha"], mix.inputs[0])
+        nt.links.new(next(s for s in mix.outputs if s.type == "RGBA"), bsdf(mat).inputs["Base Color"])
+        nt.nodes.remove(next(n for n in nt.nodes if n.type == "INVERT"))
+        self.pack()
+        self.assertColour(shown(a, self.packed_node(a, "D")), (*RED, 64))
+
+    def test_an_alpha_that_only_the_alpha_input_reads_is_dropped(self):
+        a = self.crate("A", RED, 254, into="Alpha")
+        self.pack()
+        self.assertEqual(self.packed_node(a, "D").image.depth, 24)

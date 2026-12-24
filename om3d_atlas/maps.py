@@ -204,6 +204,16 @@ def _upstream_nodes(socket, stop=None):
     return list(seen.values())
 
 
+def reads_alpha(material, node):
+    """Whether something else than the Alpha input reads the alpha of a packed texture, such as the
+    smoothness that textures made for Unity keep there."""
+    bsdf = _principled(material.node_tree)
+    others = [s for s in bsdf.inputs if s.name != "Alpha"] if bsdf else []
+    reached = {n.name for s in others for n in _upstream_nodes(s)}
+    return any(l.to_node.name in reached or l.to_socket in others
+               for n in same_image(node) for l in n.outputs["Alpha"].links)
+
+
 def see_through(material, found):
     """Whether a Transparent BSDF makes the material see-through, which Pack doesn't read:
     "" no, "map" where the alpha of a packed map says so (the atlas gets no alpha for it, so it

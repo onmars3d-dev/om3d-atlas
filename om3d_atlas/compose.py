@@ -155,7 +155,7 @@ def sheet(size, fill, placements, inset, is_normal, keep_alpha):
 
     placements may be a generator: each one is used and let go before the next is asked
     for, so only one source texture has to be in memory at a time.
-    keep_alpha: the set is masked, so transparency in a source matters.
+    keep_alpha: the alpha of the sources matters, for transparency or for something else.
     Returns (pixels, has_alpha). has_alpha is True when keep_alpha is set and a source
     with its own alpha channel has a pixel that isn't fully opaque."""
     out = blank(size, fill)
