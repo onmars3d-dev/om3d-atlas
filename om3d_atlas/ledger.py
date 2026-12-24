@@ -31,6 +31,13 @@ def _key(path):
     return os.path.normcase(_norm(path))
 
 
+def _reverted_path(path, number):
+    """Where a file goes in "_reverted": under its own name, or with _2, _3... at the end."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    end = f"_{number}" if number > 1 else ""
+    return os.path.join(os.path.dirname(path), REVERTED_DIR, stem + end + ext)
+
+
 @dataclass
 class Result:
     taken: int = 0                              # files moved or deleted
@@ -78,9 +85,14 @@ class Ledger:
     def take_away(self, in_use=(), permanent=False):
         """Move every recorded file that is still untouched into a "_reverted" folder next
         to it, or delete it when permanent is True. The ledger is empty afterwards: files
-        that stayed are no longer ours to touch. Returns a Result."""
+        that stayed are no longer ours to touch. Returns a Result.
+        Nothing in "_reverted" is ever replaced: files from a later Revert get a number, the
+        same one for all of them so a set of textures stays together."""
         using = {_key(p) for p in in_use}
         out = Result()
+        number = 1
+        while any(os.path.exists(_reverted_path(r["p"], number)) for r in self._records):
+            number += 1
         for rec in self._records:
             path = rec["p"]
             if not os.path.isfile(path):
@@ -97,9 +109,9 @@ class Ledger:
                     if permanent:
                         os.remove(path)
                     else:
-                        folder = os.path.join(os.path.dirname(path), REVERTED_DIR)
-                        os.makedirs(folder, exist_ok=True)
-                        os.replace(path, os.path.join(folder, name))
+                        target = _reverted_path(path, number)
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        os.rename(path, target)
                     out.taken += 1
                 except OSError:
                     out.failed.append(name)

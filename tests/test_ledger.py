@@ -88,6 +88,29 @@ class TakingAway(LedgerCase):
         self.assertFalse(os.path.exists(path))
         self.assertTrue(os.path.isfile(self.reverted("T_Main_D.tga")))
 
+    def take(self, **files):
+        """Write, record and take away some files, as one Pack and Revert do."""
+        led = ledger.Ledger()
+        for name, data in files.items():
+            led.record(self.file(name + ".tga", data))
+        self.assertEqual(led.take_away().taken, len(files))
+
+    def content(self, name):
+        with open(self.reverted(name), "rb") as fh:
+            return fh.read()
+
+    def test_a_later_revert_never_replaces_a_file_in_the_reverted_folder(self):
+        for data in (b"first", b"second", b"third"):
+            self.take(T_Main_D=data)
+        self.assertEqual([self.content(n) for n in ("T_Main_D.tga", "T_Main_D_2.tga", "T_Main_D_3.tga")],
+                         [b"first", b"second", b"third"])
+
+    def test_the_files_of_one_revert_get_the_same_number(self):
+        self.take(T_Main_D=b"first")
+        self.take(T_Main_D=b"second", T_Main_N=b"second")
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "_reverted"))),
+                         ["T_Main_D.tga", "T_Main_D_2.tga", "T_Main_N_2.tga"])
+
     def test_permanent_deletes_and_makes_no_reverted_folder(self):
         led = ledger.Ledger()
         path = self.file("T_Main_D.png")
