@@ -367,6 +367,11 @@ def _own_textures():
     return {os.path.normcase(os.path.abspath(p)) for i in images for p in imaging.file_paths(i)}
 
 
+def _own_material(name):
+    """This file's material called *name*, or None. A linked one may have the same name."""
+    return bpy.data.materials.get((name, None))
+
+
 def problems(context):
     """Blocking problems for Pack, as a list of strings."""
     state = context.scene.om3d_atlas
@@ -393,6 +398,11 @@ def problems(context):
             out.append(f"{it.name}: set {it.set_name} does not fit {state.max_size}")
         if it.uv_error:
             out.append(f"{it.name}: {it.note}")
+    for sname in [] if packed else sorted({it.set_name.strip() for it in active} - {""}):
+        mname = material_name(context, state, sname)
+        old = _own_material(mname)
+        if old is not None and old.users:
+            out.append(f"Material {mname} already exists: rename set {sname} or change the prefix")
     own = set() if packed else _own_textures()
     for path in planned_files(context):
         if os.path.normcase(os.path.abspath(path)) in own:
@@ -593,7 +603,7 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
     """Copy *template*, swap its images for the atlas ones, drop maps the set
     doesn't have (an ignored OP), add maps the template lacks.
     alpha_key: the map whose alpha channel carries the set's transparency, if any."""
-    old = bpy.data.materials.get(name)
+    old = _own_material(name)
     if old is not None:
         if old.users:
             raise RuntimeError(f"Material {name} already exists and is in use")
