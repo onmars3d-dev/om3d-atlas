@@ -64,8 +64,9 @@ def gather(context, materials):
         bm.from_mesh(obj.data)
         bm.transform(obj.matrix_world)
         uvl = bm.loops.layers.uv.get(uv.name) if uv else None
+        last = len(obj.material_slots) - 1
         for f in bm.faces:
-            st = stats.get(f.material_index)
+            st = stats.get(min(f.material_index, last))     # past the last slot: Blender draws the last
             if st is None:
                 continue
             st.world_cm2 += f.calc_area() * to_cm2

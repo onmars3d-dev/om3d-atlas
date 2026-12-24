@@ -696,7 +696,8 @@ def _make_material(name, template, found_template, images, types_by_key, masked=
 
 
 def _loop_material_index(mesh):
-    """Material index for every loop (vectorised)."""
+    """Material slot of every loop (vectorised). An index past the last slot counts as the last
+    one, as Blender draws it."""
     n = len(mesh.polygons)
     mi = np.empty(n, np.int32)
     ls = np.empty(n, np.int32)
@@ -704,6 +705,7 @@ def _loop_material_index(mesh):
     mesh.polygons.foreach_get("material_index", mi)
     mesh.polygons.foreach_get("loop_start", ls)
     mesh.polygons.foreach_get("loop_total", lt)
+    np.clip(mi, 0, max(len(mesh.materials) - 1, 0), out=mi)
     order = np.argsort(ls, kind="stable")
     return np.repeat(mi[order], lt[order]).astype(np.int32)
 
