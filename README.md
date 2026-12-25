@@ -4,6 +4,10 @@ Blender extension that packs a character's texture sets into fewer atlases, with
 
 Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
+![A textured revolver with its barrel cover lifted off and an old film camera on a dark floor, next to the Atlas panel with the Plan and Pack steps open: one 4K set, 75% used, with three materials in 2K tiles](docs/images/atlas-plan.jpg)
+
+*My revolver and a camera after Auto Plan. Their three 4K texture sets go into one 4K atlas as 2K tiles, and the number in each row is the px/cm you get.*
+
 Blender 4.2 or newer (tested on 4.2, 4.5, 5.2 and 5.3).
 
 ## Install
@@ -23,6 +27,10 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 5. **Pack.** Problems in red (they block the pack), warnings in yellow. Pack asks before overwriting existing textures. Pack or Revert.
 6. **Results.** Snapshot of the sets, tiles with px/cm, textures written, and the layout image.
 
+![The same revolver and camera side by side before and after Pack, with nine small textures of three materials under the left picture and three textures of one material under the right one](docs/images/before-after.jpg)
+
+*The revolver and the camera before and after Pack. At this distance they look the same, but three materials with nine 4K textures are now one material with three 4K textures.*
+
 ## How it plans
 
 - **Map discovery:** follows the shader nodes first (Base Color = D, Separate Color into Roughness/Metallic = ORM, image behind a Normal Map = N, Alpha = OP, or the Base Color texture's own alpha when that is what drives Alpha). Filename suffixes (`_D`, `_ORM`, `_N`, `_OP`, `_E`) are the fallback and can be edited in preferences. One image node counts as one map. When the color texture feeds Emission too, as on a screen, give Emission a second image node with the same image, and Pack writes an emission texture for it. A texture found by its suffix alone, without being plugged in, is packed too. It only shows after Pack when another material in the set has that map plugged in, and step 5 says so.
@@ -31,6 +39,10 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 - **Auto Plan:** opaque and masked groups are packed separately with first-fit decreasing into max-size sheets on a quadtree grid (power-of-two square tiles down to 1/8 of the sheet width). Each sheet then shrinks to the smallest size that holds it. Fill Empty Space grows tiles into leftover room, lowest density first.
 - **Max Sets (optional):** caps the set count. Tiles that lose the least density are halved until the plan fits; anything pushed below target is flagged LOW.
 - Tiles are never larger than their source texture, except for tiny ones (under 32 px at the default padding), which need room for the padding. A material that's below target even at full resolution gets its own full-size tile and a red flag.
+
+![The revolver in red, the camera and the parts under the lifted barrel cover in blue, next to the Plan step with the sets Main1 and Main2 in the same two colors](docs/images/preview-colors.png)
+
+*Preview Colors with the target raised to 60 px/cm: the red parts fill one 4K atlas, and the blue parts share a second one.*
 
 ## Output
 
@@ -43,6 +55,10 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 - `AtlasUV` becomes UV channel 0, and the original UV stays on channel 1. Shared mesh data is processed once. UVs that span more than one 0-1 tile, or a missing UV map, block the pack and name the object. A material sitting in a single other tile (UDIM-style) is moved back to 0-1, and UDIM texture sets are read tile by tile. An existing `AtlasUV` map is kept as `AtlasUV_prev`. A Displace, Wave or Warp modifier that reads its texture by UV follows `AtlasUV` too, unless you pick a UV map in it. Step 5 names those modifiers.
 - Opaque sets carry no alpha, unless the nodes read something else from it, such as the smoothness in textures made for Unity. Original materials get a fake user while packed so Revert survives a save and reopen.
 - Objects and their meshes store the original materials, and Revert restores materials, removes AtlasUV and moves the files the last Pack wrote into a `_reverted` folder, deletes them or keeps them, as you choose in the Revert dialog (only files unchanged since Pack are touched). The dialog starts on Keep when the .blend was saved under another name since Pack, because the older file may still use the textures. To undo a Pack use Revert, not Ctrl+Z: undo can't take back the files. Work in Object Mode. The tool never saves the .blend. Save the .blend before you pack when Output starts with `//`, because that folder is relative to the file.
+
+![The layout image with three colored squares and one empty corner, next to the packed base color, ORM and normal atlases in the same arrangement](docs/images/layout.png)
+
+*What Pack wrote for the revolver and the camera: the layout image, then the base color, ORM and normal atlases at 4K. The empty corner still has room for another 2K tile.*
 
 ## Known limits
 
