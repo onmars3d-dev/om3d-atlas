@@ -50,6 +50,7 @@ The panel walks through six steps. Later steps stay greyed out until Scan has ru
 - Tint mask RGB packing and group hints for Auto Plan are planned, not built.
 - The atlas is always 8-bit. 16-bit and float textures can be packed, and step 5 says so.
 - Map types are copied as they are, with no channel repacking. Separate Roughness and Metallic textures are not packed: every object in the set would get the ones of a single material. Step 5 warns about it. Combine them into one ORM texture first.
+- Revert puts the original material back in every packed slot. If you put another material in one of them, that one comes off and stays in the .blend with a fake user. For a material that should stay on the object, add a new slot.
 - Packed objects that you join stay joined after Revert. Every face gets its own material back, but the textures only line up when the UV maps of those objects had the same name. Make a packed object the active one when you join: joined into an object that isn't packed, the parts stay on the atlas.
 
 ## About this tool
