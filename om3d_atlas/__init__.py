@@ -600,6 +600,11 @@ class OM3D_OT_atlas_revert(bpy.types.Operator):
             msg += f"; left in place: {', '.join(kept[:3])}"
             if len(kept) > 3:
                 msg += f" and {len(kept) - 3} more"
+        if r["taken_off"]:
+            names = r["taken_off"]
+            msg += f"; no longer on an object, kept with a fake user: {', '.join(names[:3])}"
+            if len(names) > 3:
+                msg += f" and {len(names) - 3} more"
         if f.failed:
             msg += f"; couldn't remove {', '.join(f.failed[:3])}"
             self.report({"WARNING"}, msg)

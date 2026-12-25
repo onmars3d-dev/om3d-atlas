@@ -305,7 +305,7 @@ def _restore_slots(data, objs):
     """Put the materials back on *objs*, which share *data*, and every face in the slot it had."""
     noted = _SLOTS in data          # not when an older version packed it, or when Pack never touched it
     if noted:
-        _restore_faces(data, original_materials(objs[0]), [s.material for s in objs[0].material_slots])
+        _restore_faces(data, original_materials(objs[0]), [s.material for s in objs[0].material_slots], objs)
     for obj in objs:
         back = _own(obj) if noted else {i: m for i, m in enumerate(original_materials(obj)) if m is not None}
         for i, s in enumerate(obj.material_slots):
@@ -319,15 +319,27 @@ def _restore_slots(data, objs):
         del obj[_SLOTS]
 
 
-def _restore_faces(mesh, was, now):
+def _restore_faces(mesh, was, now, objs=()):
     """Give *mesh* the slots and materials it had, and put every face in the slot of its mark. What
     the artist added since Pack stays, in slots after the others: a slot of their own, or an object
     that was joined to this one.
-    was, now: what the slots showed before Pack, and what they show now."""
+    was, now: what the slots showed before Pack, and what they show now. objs: the objects with this mesh."""
     numbers = list(mesh[_NUMBERS])
     holds, on_mesh = dict(enumerate(mesh.materials)), _noted(mesh)      # what it has now, and what it gets
     own = {i: m for i, m in enumerate(now) if not is_atlas_material(m)}
-    new = [i for i, m in own.items() if m is not None and (i >= len(was) or (was[i] is None and m not in was))]
+    known = {m for data in (mesh, *objs) for m in _noted(data)}     # some were out of sight, under another
+    slot = density.face_slots(mesh)
+    mark = np.zeros(len(slot), np.int32)
+    if _MARKS in mesh.attributes:           # Remesh makes new faces
+        mesh.attributes[_MARKS].data.foreach_get("value", mark)
+
+    def added(i):
+        """Whether slot *i* is the artist's own. It can also be a slot from before that got another material
+        since Pack, and that one is put back. Its faces tell: they are the same ones as before."""
+        if i >= len(was) or own[i] in known:
+            return i >= len(was)
+        return was[i] is None or len(now) < len(was) or ((slot == i) != (mark == numbers[i]))[mark != 0].any()
+    new = [i for i, m in own.items() if m is not None and added(i)]
     slots = list(was)
 
     def slot_of(mat, i):
@@ -340,10 +352,6 @@ def _restore_faces(mesh, was, now):
 
     for i in new:                   # also those without faces
         slot_of(own[i], i)
-    slot = density.face_slots(mesh)
-    mark = np.zeros(len(slot), np.int32)
-    if _MARKS in mesh.attributes:           # Remesh makes new faces
-        mesh.attributes[_MARKS].data.foreach_get("value", mark)
     to = slot.copy()
     for both in np.unique((slot.astype(np.int64) << 32) + mark).tolist():
         i, n = divmod(both, 1 << 32)
@@ -450,9 +458,13 @@ def restore(files="MOVE"):
       "MOVE"    unchanged ones go to a "_reverted" folder next to them
       "DELETE"  unchanged ones are deleted for good
       "KEEP"    they stay, and are forgotten so no later Revert can take them
-    Returns a dict: objects, meshes, materials (counts), and files (a ledger.Result).
+    Returns a dict: objects, meshes, materials (counts), files (a ledger.Result), and taken_off: names
+    of materials the artist put on packed objects that nothing uses any more. They get a fake user, or
+    Blender drops them when it saves.
     """
     objs = packed_objects()
+    theirs = {m for o in objs for m in (*(s.material for s in o.material_slots), *o.data.materials)
+              if m is not None and not is_atlas_material(m) and _FAKE not in m and m.library is None}
     users = {}
     for o in objs:
         users.setdefault(o.data, []).append(o)
@@ -470,6 +482,10 @@ def restore(files="MOVE"):
     for m in mats:
         bpy.data.materials.remove(m)
     _forget_materials()
+    used = used_by_data(theirs)
+    taken_off = [m for m in theirs if m not in used and not m.use_fake_user]
+    for m in taken_off:
+        m.use_fake_user = True
     made = [i for i in bpy.data.images if made_by_pack(i) and i.library is None]
     if files == "KEEP":
         unused = [i for i in made if not i.users]
@@ -482,4 +498,5 @@ def restore(files="MOVE"):
     if files != "KEEP":
         result = _ledger().take_away(in_use=_images_in_use(), permanent=files == "DELETE")
     _forget_files()
-    return {"objects": len(objs), "meshes": len(meshes), "materials": len(mats), "files": result}
+    return {"objects": len(objs), "meshes": len(meshes), "materials": len(mats), "files": result,
+            "taken_off": sorted(m.name for m in taken_off)}

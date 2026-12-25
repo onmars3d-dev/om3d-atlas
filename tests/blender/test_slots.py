@@ -7,7 +7,7 @@ import os
 import bpy
 import numpy as np
 
-from om3d_atlas import record
+from om3d_atlas import packer, record
 from scenes import BLUE, GREEN, RED, SceneCase, material, plane, shown, texture
 
 
@@ -133,6 +133,34 @@ class SlotsChangedWhilePacked(SceneCase):
         self.assertEqual([s[0] for s in slots(self.obj)], ["Arm", "Buckle", "Cloak", "Decal", "Empty"])
         self.assertEqual(faces(self.obj), ["Arm", "Buckle", "Decal"])
 
+    def decal_in_a_new_slot(self, face):
+        self.obj.data.materials.append(bpy.data.materials.new("Decal"))
+        self.obj.data.polygons[face].material_index = len(self.obj.data.materials) - 1
+
+    def test_a_slot_added_after_a_double_one_was_removed_stays(self):
+        """It has the number of the one that is gone."""
+        for face, want in ((0, ["Decal", "Buckle", "Cloak"]), (1, ["Arm", "Decal", "Cloak"])):
+            with self.subTest(face=face):
+                self.setUp()
+                self.obj.data.polygons[2].material_index = 0
+                self.obj.active_material_index = 2
+                bpy.ops.object.material_slot_remove()
+                self.decal_in_a_new_slot(face)
+                self.assertEqual([m.startswith("M_") for m in faces(self.obj)], [m in ("Arm", "Cloak") for m in want])
+                self.revert()
+                self.assertEqual([s[0] for s in slots(self.obj)], ["Arm", "Buckle", "Cloak", "Decal"])
+                self.assertEqual(faces(self.obj), want)
+
+    def test_a_slot_added_after_two_were_removed_stays(self):
+        self.obj.data.polygons.foreach_set("material_index", [0, 0, 0])
+        for _ in range(2):
+            self.obj.active_material_index = 1
+            bpy.ops.object.material_slot_remove()
+        self.decal_in_a_new_slot(1)
+        self.revert()
+        self.assertEqual([s[0] for s in slots(self.obj)], ["Arm", "Buckle", "Cloak", "Decal"])
+        self.assertEqual(faces(self.obj), ["Arm", "Decal", "Cloak"])
+
     def test_a_material_in_a_slot_that_was_empty_stays(self):
         self.revert()
         self.obj.data.materials.append(None)
@@ -146,6 +174,16 @@ class SlotsChangedWhilePacked(SceneCase):
         self.obj.material_slots[0].material = bpy.data.materials.new("Clay")
         self.revert()
         self.assertEqual(self.look(self.obj), self.before)
+
+    def test_a_material_that_revert_takes_off_stays_in_the_file(self):
+        """Blender drops one without users when it saves. The rope is still on another object."""
+        clay, rope = bpy.data.materials.new("Clay"), bpy.data.materials.new("Rope")
+        plane("Other", [rope], x=5)
+        self.obj.material_slots[0].material, self.obj.material_slots[2].material = clay, rope
+        result = packer.revert(bpy.context, "KEEP")
+        self.assertEqual(self.look(self.obj), self.before)
+        self.assertEqual((clay.use_fake_user, rope.use_fake_user, result["taken_off"]), (True, False, ["Clay"]))
+        self.assertEqual([m.name for m in bpy.data.materials if m.use_fake_user], ["Clay"])
 
     def test_faces_made_since_pack(self):
         bpy.ops.object.mode_set(mode="EDIT")
@@ -263,6 +301,25 @@ class SlotsChangedWhilePacked(SceneCase):
         self.assertEqual(slots(self.obj), before + [("Rope", "DATA")])
         self.assertEqual(faces(self.obj), ["Arm", "Buckle", "Cloak", "Rope"])
         self.assertEqual(self.obj.data.materials[0], self.mats[0])
+
+    def test_a_material_out_of_sight_that_shows_up_when_a_slot_moves(self):
+        """Another object has that mesh too. The move takes the material on the mesh along for both, but
+        the one on the object only for the object you do it on."""
+        self.revert()
+        twin = self.obj.copy()
+        bpy.context.scene.collection.objects.link(twin)
+        for obj in (self.obj, twin):
+            obj.material_slots[2].link = "OBJECT"
+            obj.material_slots[2].material = self.mats[0]
+        before = [(slots(obj), faces(obj)) for obj in (self.obj, twin)]
+        self.assertEqual(before[0][1], ["Arm", "Buckle", "Arm"])
+        self.pack()
+        active(twin)
+        twin.active_material_index = 2
+        bpy.ops.object.material_slot_move(direction="UP")
+        self.assertIn("Cloak", [s[0] for s in slots(self.obj)])
+        self.revert()
+        self.assertEqual([(slots(obj), faces(obj)) for obj in (self.obj, twin)], before)
 
     def test_a_material_out_of_sight_on_the_object(self):
         """The slot shows the one on the mesh. The artist can switch it to the other one."""
