@@ -289,6 +289,8 @@ class SlotsChangedWhilePacked(SceneCase):
         self.assertEqual((slots(self.obj), faces(self.obj)), (before, ["Arm", None, "Cloak"]))
 
     def test_converted_to_a_point_cloud(self):
+        if "POINTCLOUD" not in bpy.ops.object.convert.get_rna_type().properties["target"].enum_items:
+            self.skipTest("this Blender converts no mesh to a point cloud")
         bpy.ops.object.convert(target="POINTCLOUD")
         self.assertEqual(self.obj.type, "POINTCLOUD")
         self.revert()
