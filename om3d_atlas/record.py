@@ -15,6 +15,7 @@ the time of Revert.
 """
 import json
 import os
+import random
 
 import bpy
 import numpy as np
@@ -23,11 +24,11 @@ from . import density, ledger
 
 ATLAS_UV = "AtlasUV"
 
-_SLOTS = "om3d_atlas_orig"         # object and mesh: {"mesh": name, "count": n, "links": "DOD", "<slot>": material}
+_SLOTS = "om3d_atlas_orig"         # object and mesh: {"mesh": number, "count": n, "links": "DOD", "<slot>": material}
 _NUMBERS = "om3d_atlas_numbers"    # mesh: the number of the material in each slot (number_materials)
 _MARKS = ".om3d_atlas_material"    # face attribute: the number of its material, 0 for a face made since Pack
 _MEMBERS = "om3d_atlas_members"    # atlas material: {"<number>": original material}
-_EMPTY = 1                         # the number of an empty slot; those of materials come after it
+_EMPTY = 1                         # the number of an empty slot; those of materials are higher
 _SRC_UV = "om3d_atlas_src_uv"      # mesh: name of the UV layer that was on for render before Pack
 _RENAMED = "om3d_atlas_renamed"    # mesh: a layer already called AtlasUV was renamed to this
 _EDIT_UV = "om3d_atlas_edit_uv"    # mesh: name of the UV layer that was shown in the UV editor
@@ -38,6 +39,11 @@ _LAYOUT = "om3d_atlas_layout"      # image: the layout preview Pack rendered
 _ATLAS_IMAGE = "om3d_atlas_image"  # image: Pack made it; the texture name it was made for
 _FILES = "om3d_atlas_written"      # scene: ledger text (files the last Pack wrote)
 _BLEND = "om3d_atlas_blend"        # scene: the .blend the last Pack ran in ("" = not saved yet)
+
+# Packed objects can go to another .blend that has a Pack of its own. The numbers in the notes are
+# random, or those of one file could stand for something else in the other. A script that calls
+# random.seed() can't make this one repeat itself.
+_random = random.SystemRandom()
 
 
 # --------------------------------------------------------------------------
@@ -57,10 +63,10 @@ def packed_objects():
     return [o for o in packed if not linked(o)] if bpy.data.libraries else packed
 
 
-def _note(mesh, mats, links=""):
-    """A note about slots, for a mesh or an object that has it. links: for each slot, "O" when its
-    material is on the object itself, "D" when it is on the mesh."""
-    return {"mesh": mesh.name, "count": len(mats), "links": links,
+def _note(number, mats, links=""):
+    """A note about the slots of a mesh, or of an object that has it. number: stands for that mesh.
+    links: for each slot, "O" when its material is on the object itself, "D" when it is on the mesh."""
+    return {"mesh": number, "count": len(mats), "links": links,
             **{str(i): m for i, m in enumerate(mats) if m is not None}}
 
 
@@ -116,17 +122,18 @@ def is_atlas_material(mat):
 
 def number_materials():
     """{material: number} for this Pack. None stands for an empty slot."""
-    return {m: n for n, m in enumerate([None, *bpy.data.materials], _EMPTY)}
+    start = _random.randrange(_EMPTY + 1, 1 << 30)
+    return {None: _EMPTY, **{m: n for n, m in enumerate(bpy.data.materials, start)}}
 
 
 def remember_slots(objs, numbers):
     """Note the materials in the slots of *objs*, which share a mesh, and mark its faces. Call
     before swapping any of them. numbers: number_materials()."""
+    mesh, number = objs[0].data, _random.randrange(1 << 31)
     for obj in objs:
         slots = obj.material_slots
-        obj[_SLOTS] = _note(obj.data, [s.material for s in slots], "".join(s.link[0] for s in slots))
-    mesh = objs[0].data
-    mesh[_SLOTS] = _note(mesh, mesh.materials)
+        obj[_SLOTS] = _note(number, [s.material for s in slots], "".join(s.link[0] for s in slots))
+    mesh[_SLOTS] = _note(number, mesh.materials)
     mesh[_NUMBERS] = [numbers[s.material] for s in objs[0].material_slots]
     marks = mesh.attributes.get(_MARKS) or mesh.attributes.new(_MARKS, "INT", "FACE")
     marks.data.foreach_set("value", np.array(mesh[_NUMBERS], np.int32)[density.face_slots(mesh)])

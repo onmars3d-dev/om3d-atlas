@@ -339,6 +339,26 @@ class JoinedWhilePacked(SceneCase):
     def test_the_other_way_around(self):
         self.check(self.b, ["Buckle", "Boot", "Arm", None, "Arm", "Cloak"])
 
+    def test_one_that_was_packed_in_another_file(self):
+        """Every Pack gives its materials numbers. Those of two files must not mean two things."""
+        path = os.path.join(self.dir, "parts.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        for into, want in (("Horse", ["Mane", "Saddle", "Arm", "Cloak"]), ("A", ["Arm", "Cloak", "Mane", "Saddle"])):
+            with self.subTest(into=into):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                self.use_scene()
+                self.state.prefix = "Horse"
+                plane("Horse", [material(n, D=self.image(n + "_D", GREEN)) for n in ("Mane", "Saddle")])
+                self.pack()
+                with bpy.data.libraries.load(path) as (_there, here):
+                    here.objects = ["A"]
+                bpy.context.scene.collection.objects.link(here.objects[0])
+                active(bpy.data.objects[into], *bpy.data.objects)
+                bpy.ops.object.join()
+                self.revert()
+                self.assertEqual(faces(bpy.data.objects[into]), want)
+                self.assertEqual([mat for mat, _link in slots(bpy.data.objects[into])], want)
+
 
 class AnotherMeshWhilePacked(SceneCase):
     """Link Object Data gives an object the mesh of another one. The materials of a mesh go with the
@@ -447,6 +467,23 @@ class AnotherMeshWhilePacked(SceneCase):
         bpy.ops.object.join()
         self.give_mesh(self.arm, self.glove)
         self.check(glove=["D Skin", "D Cloth"], arm=["D Skin", "D Cloth"])
+
+    def test_that_of_one_packed_in_another_file(self):
+        """Its mesh had the same name there. The join put the leather on the mesh the glove had."""
+        self.pack()
+        path = os.path.join(self.dir, "gloves.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        self.setUp()
+        self.glove.material_slots[0].link = "OBJECT"
+        self.glove.material_slots[0].material = self.leather
+        self.pack()
+        active(self.glove, self.boot)
+        bpy.ops.object.join()
+        with bpy.data.libraries.load(path) as (_there, here):
+            here.objects = ["Glove"]
+        bpy.context.scene.collection.objects.link(here.objects[0])
+        self.give_mesh(here.objects[0], self.glove)
+        self.check(glove=["D Leather.001"])
 
     def test_a_mesh_that_got_the_materials_of_its_object_in_a_join(self):
         """The arm held them itself, one that is packed and one that isn't, and its mesh had none.
