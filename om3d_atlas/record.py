@@ -334,11 +334,20 @@ def _restore_faces(mesh, was, now, objs=()):
         mesh.attributes[_MARKS].data.foreach_get("value", mark)
 
     def added(i):
-        """Whether slot *i* is the artist's own. It can also be a slot from before that got another material
-        since Pack, and that one is put back. Its faces tell: they are the same ones as before."""
-        if i >= len(was) or own[i] in known:
-            return i >= len(was)
-        return was[i] is None or len(now) < len(was) or ((slot == i) != (mark == numbers[i]))[mark != 0].any()
+        """Whether slot *i*, with a material of the artist's, is a new one. A slot from Pack that got another
+        material looks the same once slots were removed, and that one is put back. Then only the faces tell:
+        it's from Pack when it has faces of its old material and none of those is on the atlas in a slot of
+        another one, or when it has nothing but whole old materials."""
+        if i >= len(was):
+            return True
+        if own[i] in known or was[i] is None:
+            return own[i] not in known
+        here = mark[(slot == i) & (mark != 0)]
+        if not len(here) or numbers[i] in here:
+            others = [n for n in range(len(now)) if n not in own and numbers[n:n + 1] != [numbers[i]]]
+            if not np.isin(slot[mark == numbers[i]], others).any():
+                return False
+        return not len(here) or np.isin(mark[slot != i], here).any()
     new = [i for i, m in own.items() if m is not None and added(i)]
     slots = list(was)
 

@@ -133,33 +133,78 @@ class SlotsChangedWhilePacked(SceneCase):
         self.assertEqual([s[0] for s in slots(self.obj)], ["Arm", "Buckle", "Cloak", "Decal", "Empty"])
         self.assertEqual(faces(self.obj), ["Arm", "Buckle", "Decal"])
 
-    def decal_in_a_new_slot(self, face):
-        self.obj.data.materials.append(bpy.data.materials.new("Decal"))
-        self.obj.data.polygons[face].material_index = len(self.obj.data.materials) - 1
+    def finer(self):
+        """Four faces for each material."""
+        self.revert()
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.subdivide()
+        bpy.ops.object.mode_set(mode="OBJECT")
+        self.before, self.parts = self.look(self.obj), faces(self.obj)
+        self.assertEqual(sorted(self.parts), ["Arm"] * 4 + ["Buckle"] * 4 + ["Cloak"] * 4)
+        self.pack()
 
-    def test_a_slot_added_after_a_double_one_was_removed_stays(self):
-        """It has the number of the one that is gone."""
-        for face, want in ((0, ["Decal", "Buckle", "Cloak"]), (1, ["Arm", "Decal", "Cloak"])):
-            with self.subTest(face=face):
-                self.setUp()
-                self.obj.data.polygons[2].material_index = 0
-                self.obj.active_material_index = 2
-                bpy.ops.object.material_slot_remove()
-                self.decal_in_a_new_slot(face)
-                self.assertEqual([m.startswith("M_") for m in faces(self.obj)], [m in ("Arm", "Cloak") for m in want])
-                self.revert()
-                self.assertEqual([s[0] for s in slots(self.obj)], ["Arm", "Buckle", "Cloak", "Decal"])
-                self.assertEqual(faces(self.obj), want)
-
-    def test_a_slot_added_after_two_were_removed_stays(self):
-        self.obj.data.polygons.foreach_set("material_index", [0, 0, 0])
-        for _ in range(2):
-            self.obj.active_material_index = 1
+    def remove_double_slots(self, *numbers):
+        """They all show the same atlas material after Pack."""
+        for index in numbers:
+            for poly in self.obj.data.polygons:
+                if poly.material_index == index:
+                    poly.material_index = 0
+            self.obj.active_material_index = index
             bpy.ops.object.material_slot_remove()
-        self.decal_in_a_new_slot(1)
+
+    def test_a_slot_added_after_others_were_removed_stays(self):
+        """It has the number of one that is gone. Its faces tell: they are only some of those of an old material."""
+        for gone in ((2,), (2, 1)):
+            for part in ("Arm", "Buckle", "Cloak"):
+                with self.subTest(gone=gone, part=part):
+                    self.setUp()
+                    self.finer()
+                    want = list(self.parts)
+                    want[want.index(part)] = "Decal"
+                    self.remove_double_slots(*gone)
+                    self.obj.data.materials.append(bpy.data.materials.new("Decal"))
+                    self.obj.data.polygons[want.index("Decal")].material_index = 3 - len(gone)
+                    self.revert()
+                    self.assertEqual([s[0] for s in slots(self.obj)], ["Arm", "Buckle", "Cloak", "Decal"])
+                    self.assertEqual(faces(self.obj), want)
+
+    def test_a_slot_added_after_one_was_removed_stays_without_faces_too(self):
+        self.remove_double_slots(2)
+        self.obj.data.materials.append(bpy.data.materials.new("Decal"))
         self.revert()
         self.assertEqual([s[0] for s in slots(self.obj)], ["Arm", "Buckle", "Cloak", "Decal"])
-        self.assertEqual(faces(self.obj), ["Arm", "Decal", "Cloak"])
+        self.assertEqual(faces(self.obj), ["Arm", "Buckle", "Cloak"])
+
+    def test_a_slot_added_after_the_unused_ones_were_removed_stays(self):
+        self.finer()
+        self.revert()
+        for poly in self.obj.data.polygons:
+            if poly.material_index == 2:
+                poly.material_index = 0
+        before, parts = slots(self.obj), faces(self.obj)
+        self.assertEqual(sorted(set(parts)), ["Arm", "Buckle"])
+        self.pack()
+        active(self.obj)
+        bpy.ops.object.material_slot_remove_unused()
+        self.assertEqual(len(self.obj.material_slots), 2)
+        self.obj.data.materials.append(bpy.data.materials.new("Patch"))
+        patched = parts.index("Arm")
+        self.obj.data.polygons[patched].material_index = 2
+        self.revert()
+        self.assertEqual(slots(self.obj), before + [("Patch", "DATA")])
+        self.assertEqual(faces(self.obj), ["Patch" if i == patched else part for i, part in enumerate(parts)])
+
+    def test_a_new_material_on_all_faces_of_an_old_one_counts_as_a_swap_when_slots_were_removed(self):
+        """A slot from Pack that got another material looks the same."""
+        self.finer()
+        self.remove_double_slots(2, 1)
+        self.obj.data.materials.append(bpy.data.materials.new("Decal"))
+        for poly, part in zip(self.obj.data.polygons, self.parts):
+            poly.material_index = int(part == "Buckle")
+        result = packer.revert(bpy.context, "KEEP")
+        self.assertEqual(self.look(self.obj), self.before)
+        self.assertEqual(result["taken_off"], ["Decal"])
 
     def test_a_material_in_a_slot_that_was_empty_stays(self):
         self.revert()
@@ -172,6 +217,64 @@ class SlotsChangedWhilePacked(SceneCase):
 
     def test_another_material_put_in_a_slot_is_replaced_again(self):
         self.obj.material_slots[0].material = bpy.data.materials.new("Clay")
+        self.revert()
+        self.assertEqual(self.look(self.obj), self.before)
+
+    def test_another_material_put_in_a_slot_is_replaced_again_whatever_else_changed(self):
+        def clay(index):
+            self.obj.material_slots[index].material = bpy.data.materials.new("Clay")
+
+        def in_the_only_slot():
+            self.remove_double_slots(2, 1)
+            clay(0)
+
+        def after_one_was_removed():
+            self.remove_double_slots(2)
+            clay(1)
+
+        def after_one_was_removed_with_its_faces():         # Blender gives them to the slot before it
+            self.obj.active_material_index = 2
+            bpy.ops.object.material_slot_remove()
+            clay(1)
+
+        def and_one_more_face_in_it():
+            clay(1)
+            self.obj.data.polygons[self.parts.index("Arm")].material_index = 1
+
+        def after_a_slot_was_moved():
+            self.obj.active_material_index = 2
+            bpy.ops.object.material_slot_move(direction="UP")
+            clay(1)
+
+        for change in (in_the_only_slot, after_one_was_removed, after_one_was_removed_with_its_faces,
+                       and_one_more_face_in_it, after_a_slot_was_moved):
+            with self.subTest(change.__name__):
+                self.setUp()
+                self.finer()
+                change()
+                self.assertIn("Clay", faces(self.obj))
+                self.revert()
+                self.assertEqual(self.look(self.obj), self.before)
+
+    def test_another_material_in_a_slot_is_replaced_again_when_some_of_its_faces_went_to_a_new_slot(self):
+        """No slot was removed, so this is still the one from Pack."""
+        self.finer()
+        self.obj.material_slots[1].material = bpy.data.materials.new("Clay")
+        self.obj.data.materials.append(bpy.data.materials.new("Rope"))
+        roped = [i for i, part in enumerate(self.parts) if part == "Buckle"][:2]
+        for i in roped:
+            self.obj.data.polygons[i].material_index = 3
+        self.revert()
+        self.assertEqual(slots(self.obj), self.before[0] + [("Rope", "DATA")])
+        self.assertEqual(faces(self.obj), ["Rope" if i in roped else part for i, part in enumerate(self.parts)])
+
+    def test_another_material_in_one_of_two_slots_that_had_the_same_is_replaced_again(self):
+        self.revert()
+        self.obj.data.materials[2] = self.mats[1]
+        self.before = self.look(self.obj)
+        self.assertEqual(faces(self.obj), ["Arm", "Buckle", "Buckle"])
+        self.pack()
+        self.obj.material_slots[2].material = bpy.data.materials.new("Clay")
         self.revert()
         self.assertEqual(self.look(self.obj), self.before)
 
