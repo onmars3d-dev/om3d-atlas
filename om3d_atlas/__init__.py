@@ -126,7 +126,7 @@ class OM3D_AT_MapType(bpy.types.PropertyGroup):
     colorspace: bpy.props.EnumProperty(name="Colorspace", items=COLORSPACES)
     fill: bpy.props.FloatVectorProperty(name="Fill", size=4, subtype="COLOR", min=0, max=1,
                                         default=(0, 0, 0, 1),
-                                        description=("Colour for the empty space in a sheet, and for a material whose "
+                                        description=("Color for the empty space in a sheet, and for a material whose "
                                                      "value for this map comes from nodes Pack can't read"))
     is_normal: bpy.props.BoolProperty(name="Normal", description="Re-normalise after resampling")
     socket: bpy.props.EnumProperty(name="Socket", items=SOCKET_ITEMS,
@@ -491,20 +491,20 @@ class OM3D_OT_atlas_layout_image(bpy.types.Operator):
 class OM3D_OT_atlas_preview_colors(bpy.types.Operator):
     bl_idname = "om3d.atlas_preview_colors"
     bl_label = "Preview Colors"
-    bl_description = ("Colour every object by its atlas set (grey = not packed) and switch the 3D views of "
-                      "this workspace to Solid with Object colour. Restore View puts everything back")
+    bl_description = ("Color every object by its atlas set (grey = not packed) and switch the 3D views of "
+                      "this workspace to Solid with Object color. Restore View puts everything back")
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         n = packer.preview_colors(context)
-        self.report({"INFO"}, f"{n} objects coloured by set")
+        self.report({"INFO"}, f"{n} objects colored by set")
         return {"FINISHED"}
 
 
 class OM3D_OT_atlas_material_preview(bpy.types.Operator):
     bl_idname = "om3d.atlas_material_preview"
     bl_label = "Material Preview"
-    bl_description = ("Put back the objects' own colours and the shading your 3D views had before Preview Colors. "
+    bl_description = ("Put back the objects' own colors and the shading your 3D views had before Preview Colors. "
                       "When there is nothing to put back, switch this workspace to Material Preview")
     bl_options = {"REGISTER", "UNDO"}
 
@@ -808,7 +808,7 @@ class OM3D_PT_atlas_2_choose(_AtlasStep, bpy.types.Panel):
         col.label(text=f"{it.name}: {it.object_count} objects", icon="MATERIAL")
         col.label(text=f"Maps: {it.roles_raw or 'none'}  ({planner.size_label(it.src_res)} source)")
         if it.op_transparent >= 0:
-            src = "Base colour alpha" if it.op_in_base else "Opacity map"
+            src = "Base color alpha" if it.op_in_base else "Opacity map"
             col.label(text=f"{src}: {it.op_transparent:.3f}% transparent")
             col.prop(it, "op_mode")
             if it.op_note:

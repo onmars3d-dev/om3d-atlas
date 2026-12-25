@@ -628,7 +628,7 @@ def _value_warnings(set_name, members, types):
                   "give it an image node of its own" for n in shared]
         if t.key in plugged:
             made = {"nodes": "nodes", "map": "the texture of another map"}
-            out += advice + [f"{n}: {label} comes from {made[have[n][1]]}, its tile gets the Fill colour"
+            out += advice + [f"{n}: {label} comes from {made[have[n][1]]}, its tile gets the Fill color"
                              for n in by_nodes if n not in shared]
             for it in members:
                 off = t.socket == "EMISSION" and it.material and maps.emission_strength(it.material) == 0
